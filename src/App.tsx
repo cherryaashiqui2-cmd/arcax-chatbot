@@ -19,6 +19,8 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [renaming, setRenaming] = useState<string | null>(null)
+  // In-app confirm: window.confirm is blocked inside sandboxed frames (e.g. the claude.ai artifact preview).
+  const [ask, setAsk] = useState<{ text: string; yes: () => void } | null>(null)
   const abortRef = useRef<AbortController | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
@@ -92,10 +94,11 @@ export default function App() {
   }
 
   function remove(id: string) {
-    if (!confirm('Delete this conversation? This cannot be undone.')) return
-    if (stream?.id === id) abortRef.current?.abort()
-    setConvs(cs => cs.filter(c => c.id !== id))
-    if (activeId === id) setActiveId(null)
+    setAsk({ text: 'Delete this conversation? This cannot be undone.', yes: () => {
+      if (stream?.id === id) abortRef.current?.abort()
+      setConvs(cs => cs.filter(c => c.id !== id))
+      if (activeId === id) setActiveId(null)
+    } })
   }
 
   function onKey(e: KeyboardEvent<HTMLTextAreaElement>) {
@@ -214,11 +217,23 @@ export default function App() {
             <div className="privacy">
               <h3>Privacy</h3>
               <p>Your conversations are saved only in this browser (localStorage). They are not stored on ARCAX servers and are not synced across devices.</p>
-              <p>To generate replies, your messages in the current chat are sent to the AI provider (Cloudflare Workers AI by default). Don't share passwords or sensitive personal data.</p>
+              <p>To generate replies, your messages in the current chat are sent to the AI provider (Cloudflare Workers AI on the ARCAX website; Claude in the claude.ai preview). Don't share passwords or sensitive personal data.</p>
             </div>
             <div className="row">
-              <button className="danger" onClick={() => { if (confirm('Delete ALL conversations from this browser?')) { abortRef.current?.abort(); setConvs([]); setActiveId(null) } }}>Delete all conversations</button>
+              <button className="danger" onClick={() => setAsk({ text: 'Delete ALL conversations from this browser?', yes: () => { abortRef.current?.abort(); setConvs([]); setActiveId(null) } })}>Delete all conversations</button>
               <button className="primary" onClick={() => setSettingsOpen(false)}>Done</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {ask && (
+        <div className="modal-bg" onClick={() => setAsk(null)} onKeyDown={e => e.key === 'Escape' && setAsk(null)}>
+          <div className="modal" role="alertdialog" aria-modal="true" aria-labelledby="ask-title" onClick={e => e.stopPropagation()}>
+            <h2 id="ask-title">{ask.text}</h2>
+            <div className="row">
+              <button className="ghost" autoFocus onClick={() => setAsk(null)}>Cancel</button>
+              <button className="danger" onClick={() => { ask.yes(); setAsk(null) }}>Delete</button>
             </div>
           </div>
         </div>
