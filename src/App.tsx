@@ -9,6 +9,7 @@ import { isStudent, TOOLS, type Tool } from './tools'
 import { ChatActions } from './Widgets'
 import { LANGUAGES } from '../shared/chat-core'
 import { ACCEPT, addFiles } from './attachments'
+import { loadNeural, neural, neuralSupported, onNeural, type NeuralStatus } from './neural'
 import { liveReader, onSentence, speak, speechSupported, stopSpeaking, voiceGender, voicesFor, voiceSettings } from './speech'
 import { api, applyTheme, newId, streamChat, titleFrom, useConversations, usePersisted, type Attachments, type Conversation, type Message, type Mode, type Theme } from './store'
 
@@ -41,7 +42,10 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
   const [tutorVoice, setTutorVoice] = usePersisted(k + 'tutorVoice', true) // Live Tutor reads aloud while it draws
   const [expressive, setExpressive] = usePersisted(k + 'expressive', true)
   const [voiceRate, setVoiceRate] = usePersisted(k + 'voiceRate', 1)
-  Object.assign(voiceSettings, { expressive, rate: voiceRate }) // read by speech.ts when it speaks
+  const [naturalVoice, setNaturalVoice] = usePersisted(k + 'naturalVoice', true)
+  const [voiceStatus, setVoiceStatus] = useState<NeuralStatus>({ ...neural })
+  useEffect(() => onNeural(setVoiceStatus), [])
+  Object.assign(voiceSettings, { expressive, rate: voiceRate, neural: naturalVoice }) // read by speech.ts when it speaks
   const [onboarded, setOnboarded] = usePersisted(k + 'onboarded', false)
   const [page, setPage] = useState<Page>(null)
   const [editing, setEditing] = useState(false) // profile form open on the profile page
@@ -78,6 +82,7 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
 
   const active = convs.find(c => c.id === activeId) ?? null
   const mode: Mode = active?.mode ?? newMode
+  useEffect(() => { if (mode === 'tutor' && tutorVoice && naturalVoice) loadNeural() }, [mode, tutorVoice, naturalVoice]) // get the voice ready before the first lesson
   const langCode = LANGUAGES.find(l => l.name === language)?.code ?? ''
 
   useEffect(() => onSentence(setCaption), [])
@@ -530,6 +535,14 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
                   <option value="0.85">Slow</option><option value="1">Normal</option><option value="1.15">Fast</option>
                 </select>
               </label>
+              <label className="row">Natural XPLNR voice (English)
+                <input type="checkbox" checked={naturalVoice} onChange={e => { setNaturalVoice(e.target.checked); if (e.target.checked) loadNeural() }} />
+              </label>
+              {naturalVoice && <p className="muted small" role="status">{neuralSupported ? {
+                off: 'Downloads about 90 MB the first time it speaks, then works from your device. Your text never leaves your device for this.',
+                loading: `Getting my voice ready… ${voiceStatus.percent}% (one-time download). Using the device voice meanwhile.`,
+                ready: '✓ Natural voice ready.', failed: "Couldn't load the natural voice on this device, so the device voice is used.",
+              }[voiceStatus.state] : 'This browser can’t run the natural voice, so the device voice is used.'}</p>}
               <label className="row">Expressive (emotions)
                 <input type="checkbox" checked={expressive} onChange={e => setExpressive(e.target.checked)} />
               </label>

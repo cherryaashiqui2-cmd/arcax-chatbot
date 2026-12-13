@@ -1,3 +1,4 @@
+import { cancelSynth, loadNeural, neural, play, synth, unlockAudio } from './neural.ts'
 // Read-aloud with the browser's free built-in voices (Web Speech API). No server, no cost.
 export const speechSupported = typeof globalThis.speechSynthesis !== 'undefined'
 
@@ -43,7 +44,7 @@ export const voiceGender = (v: SpeechSynthesisVoice): 'male' | 'female' | null =
   FEMALE.test(v.name) ? 'female' : MALE.test(v.name) ? 'male' : null
 
 /** The user's voice settings (set from Settings → Voice). */
-export const voiceSettings = { expressive: true, rate: 1 }
+export const voiceSettings = { expressive: true, rate: 1, neural: true }
 
 /** The chosen voice if it fits the language, else a female voice (browsers ship no child voices: raised, it sounds most child-like), else any non-male one. */
 export function pickVoice(lang: string, preferred: string): SpeechSynthesisVoice | null {
@@ -77,6 +78,7 @@ export function pauseAfter(sentence: string, paragraphEnd: boolean): number {
   return 320
 }
 
+
 // Live captions: what is being spoken right now (the robot shows it in a speech bubble).
 const listeners = new Set<(s: string | null) => void>()
 export function onSentence(cb: (s: string | null) => void) { listeners.add(cb); return () => { listeners.delete(cb) } }
@@ -84,10 +86,12 @@ const emit = (s: string | null) => listeners.forEach(l => l(s))
 
 // A high pitch and a calm pace give the robot its sweet child voice (pitch range is 0–2, default 1); headroom is left for emotions.
 const BASE = { pitch: 1.6, rate: 0.94 }
+const NEURAL_PITCH = 1.15 // same lift as the approved sample MP3
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x))
 
 // One sentence at a time with a pause after each (queuing all at once makes browsers rush through without breaks).
-type Item = { u: SpeechSynthesisUtterance; text: string; pause: number; onEnd?: () => void }
+type Item = { u: SpeechSynthesisUtterance; text: string; pause: number; onEnd?: () => void
+  audio?: Promise<AudioBuffer | null>; pitch: number; stop?: () => void } // audio: the natural voice, when it is ready
 const queue: Item[] = []
 let current: Item | null = null, timer: ReturnType<typeof setTimeout> | undefined
 function next() {
@@ -95,8 +99,17 @@ function next() {
   current = queue.shift() ?? null
   if (!current) { emit(null); return }
   const item = current
-  speechSynthesis.speak(item.u)
-  setTimeout(() => finished(item), 6000 + item.text.length * 150) // some browsers never fire onend: don't stall the queue
+  const device = () => {
+    speechSynthesis.speak(item.u)
+    setTimeout(() => finished(item), 6000 + item.text.length * 150) // some browsers never fire onend: don't stall the queue
+  }
+  if (!item.audio) return device()
+  item.audio.then(b => {
+    if (current !== item) return // cancelled meanwhile
+    if (!b) return device()
+    emit(item.text)
+    item.stop = play(b, item.pitch, () => finished(item))
+  })
 }
 function finished(item: Item) {
   if (current !== item) return
@@ -107,6 +120,7 @@ function finished(item: Item) {
 function cancelAll() {
   queue.length = 0; clearTimeout(timer); timer = undefined
   const c = current; current = null
+  c?.stop?.(); cancelSynth()
   if (speechSupported) speechSynthesis.cancel()
   c?.onEnd?.()
 }
@@ -115,6 +129,8 @@ function cancelAll() {
 function say(text: string, lang: string, preferred: string, onEnd?: () => void): boolean {
   lang ||= detectLang(text)
   const voice = pickVoice(lang, preferred)
+  const natural = voiceSettings.neural && base(lang) === 'en' // the natural voice speaks English only
+  if (natural) loadNeural()
   const parts = [...text.matchAll(/[^.!?।\n]+[.!?।]*(\n\s*\n)?/g)].map(m => ({ text: m[0].trim(), para: !!m[1] })).filter(p => p.text)
   if (!parts.length) { onEnd?.(); return false }
   parts.forEach((part, i) => {
@@ -124,7 +140,10 @@ function say(text: string, lang: string, preferred: string, onEnd?: () => void):
     const m = voiceSettings.expressive ? mood(part.text) : { pitch: 0, rate: 0 }
     u.pitch = clamp(BASE.pitch + m.pitch, 0.1, 2)
     u.rate = clamp((BASE.rate + m.rate) * voiceSettings.rate, 0.5, 2)
-    const item: Item = { u, text: part.text, pause: pauseAfter(part.text, part.para), onEnd: i === parts.length - 1 ? onEnd : undefined }
+    // natural voice: raise the pitch by playing faster, and generate slower so the pace stays the same
+    const pitch = NEURAL_PITCH * (1 + m.pitch * 0.3), tempo = (1 + m.rate) * voiceSettings.rate
+    const item: Item = { u, text: part.text, pause: pauseAfter(part.text, part.para), onEnd: i === parts.length - 1 ? onEnd : undefined, pitch,
+      audio: natural && neural.state === 'ready' ? synth(part.text.replace(/XPLNR/gi, 'Explainer'), clamp(tempo / pitch, 0.5, 2)) : undefined }
     u.onstart = () => emit(part.text)
     u.onend = u.onerror = () => finished(item)
     queue.push(item)
@@ -141,12 +160,13 @@ function whenDone(onEnd: () => void) {
 
 /** Reads a whole answer aloud. */
 export function speak(md: string, lang: string, preferred: string, onEnd: () => void) {
-  cancelAll()
+  cancelAll(); unlockAudio() // called from a tap, so sound is allowed
   say(speechText(md), lang, preferred, onEnd)
 }
 
 /** Reads a reply aloud while it streams in: each finished sentence is queued as soon as it arrives. feed/done return false once stopped. */
 export function liveReader(lang: string, preferred: string, onEnd: () => void) {
+  unlockAudio() // created inside the tap that sent the message
   let said = 0 // characters of speechText already queued
   let stopped = false
   const take = (md: string, final: boolean) => {

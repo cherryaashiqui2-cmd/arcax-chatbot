@@ -37,8 +37,8 @@ function pose(s: Anim, t: number): Pose {
     }
     case 'drawing': { // back to viewer, scribbling on the board, glancing over the shoulder
       const glance = pulse(t, 0.55, 4)
-      return { ...p, turn: 2.6, shift: 0.8, hy: -0.9 * glance, hx: -0.1 + S(t * 7) * 0.02, smile: 0.8, marker: 1, board: 1, zoom: 2.4,
-        rx: -2.25 + S(t * 7) * 0.08 + S(t * 0.9) * 0.12, rz: 0.55 + S(t * 1.3) * 0.25 + Math.cos(t * 7) * 0.07, lz: -0.25 }
+      return { ...p, turn: 2.6, shift: 0.9, hy: -0.9 * glance, hx: -0.1 + S(t * 7) * 0.02, smile: 0.8, marker: 1, board: 1, zoom: 2.4,
+        rx: -2.4 + S(t * 7) * 0.08 + S(t * 0.9) * 0.12, rz: 1.0 + S(t * 1.3) * 0.2 + Math.cos(t * 7) * 0.07, lz: -0.25 }
     }
     case 'listening': // head tilt, hand cupped at the ear, wide eyes
       return { ...p, hz: -0.25 + S(t * 1.2) * 0.04, hx: 0.05, hy: -0.12, wide: 1, smile: 0, ooh: 0.4, ant: 1 + 1.2 * pulse(t, 3, 2),
@@ -71,7 +71,8 @@ export default function Robot({ state = 'idle', size = 120, className, label = '
     let cleanup = () => {}
     ;(async () => {
       try {
-        const THREE = await import('three')
+        const [THREE, { RoundedBoxGeometry }] = await Promise.all([
+          import('three'), import('three/examples/jsm/geometries/RoundedBoxGeometry.js')])
         const el = host.current
         if (disposed || !el) return
         const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true }) // throws without WebGL
@@ -96,8 +97,9 @@ export default function Robot({ state = 'idle', size = 120, className, label = '
 
         const shell = new THREE.MeshPhysicalMaterial({ color: 0xfbf9ff, roughness: 0.3, clearcoat: 0.8, clearcoatRoughness: 0.2, sheen: 0.4, sheenColor: accent })
         const trim = new THREE.MeshStandardMaterial({ color: accent, roughness: 0.35, metalness: 0.1 })
-        const visorMat = new THREE.MeshPhysicalMaterial({ color: 0x1d1745, roughness: 0.1, clearcoat: 1, clearcoatRoughness: 0.05 })
-        const capMat = new THREE.MeshStandardMaterial({ color: 0x2a2266, roughness: 0.6 })
+        const screenMat = new THREE.MeshPhysicalMaterial({ color: 0x1d1745, roughness: 0.15, clearcoat: 1, clearcoatRoughness: 0.05 })
+        const capMat = new THREE.MeshStandardMaterial({ color: 0x342a7a, roughness: 0.6 })
+        const warmMat = new THREE.MeshStandardMaterial({ color: warm, roughness: 0.45 })
         const glowMat = new THREE.MeshStandardMaterial({ color: accent2, emissive: accent2, emissiveIntensity: 1.4 })
         const antMat = new THREE.MeshStandardMaterial({ color: warm, emissive: warm, emissiveIntensity: 1 }) // tassel light
         const blushMat = new THREE.MeshBasicMaterial({ color: '#ff8fb8', transparent: true, opacity: 0.85, toneMapped: false })
@@ -109,90 +111,117 @@ export default function Robot({ state = 'idle', size = 120, className, label = '
           return o
         }
         const show = (o: T.Object3D, s: number) => { o.visible = s > 0.01; o.scale.setScalar(Math.max(0.001, s)) }
+        const box = (w: number, h: number, d: number, r: number) => new RoundedBoxGeometry(w, h, d, 2, r)
+        const rr = (w: number, h: number, r: number) => { // centred rounded-rect outline
+          const s = new THREE.Shape(), x = -w / 2, y = -h / 2
+          s.moveTo(x + r, y); s.lineTo(x + w - r, y); s.quadraticCurveTo(x + w, y, x + w, y + r)
+          s.lineTo(x + w, y + h - r); s.quadraticCurveTo(x + w, y + h, x + w - r, y + h)
+          s.lineTo(x + r, y + h); s.quadraticCurveTo(x, y + h, x, y + h - r)
+          s.lineTo(x, y + r); s.quadraticCurveTo(x, y, x + r, y)
+          return s
+        }
 
         const root = new THREE.Group()
         scene.add(root)
         const body = new THREE.Group()
         root.add(body)
-        // one smooth egg: round "head" dome on top (centre HY), longer ellipse below; lathed, so cheap
-        const HY = 0.3, R = 0.86
-        const prof: T.Vector2[] = []
-        for (let i = 0; i <= 12; i++) { const a = (i / 12) * Math.PI / 2; prof.push(new THREE.Vector2(R * Math.sin(a) + 1e-3, HY - 1.2 * Math.cos(a))) }
-        for (let i = 1; i <= 12; i++) { const a = (i / 12) * Math.PI / 2; prof.push(new THREE.Vector2(R * Math.cos(a) + 1e-3, HY + R * Math.sin(a))) }
-        mesh(new THREE.LatheGeometry(prof, 40), shell, [0, 0, 0], body)
-        mesh(new THREE.TorusGeometry(0.77, 0.045, 10, 48), trim, [0, -0.25, 0], body).rotation.x = Math.PI / 2 // colour band
-        const chest = mesh(new THREE.CircleGeometry(0.08, 20), glowMat, [0, -0.5, 0.66], body)
-        chest.rotation.x = -0.55
-        mesh(new THREE.CircleGeometry(0.15, 24), trim, [0, -0.3, -0.75], body).rotation.set(0.4, Math.PI, 0) // back hatch
-        const flame = mesh(new THREE.ConeGeometry(0.16, 0.42, 16, 1, true), fx(accent2), [0, -1.1, 0], body) // thruster glow
+        // boxy torso with a violet belt, a chest badge with a glowing X, a back hatch and a thruster nozzle
+        mesh(new RoundedBoxGeometry(1.1, 0.72, 0.8, 3, 0.13), shell, [0, -0.56, 0], body)
+        mesh(box(1.14, 0.12, 0.84, 0.05), trim, [0, -0.84, 0], body)
+        mesh(new THREE.ShapeGeometry(rr(0.36, 0.3, 0.07), 3), screenMat, [0, -0.5, 0.405], body)
+        const chest = new THREE.Group()
+        chest.position.set(0, -0.5, 0.41)
+        body.add(chest)
+        for (const r of [1, -1]) mesh(new THREE.BoxGeometry(0.22, 0.05, 0.01), glowMat, [0, 0, 0], chest).rotation.z = r * Math.PI / 4
+        mesh(box(0.5, 0.34, 0.05, 0.02), trim, [0, -0.52, -0.41], body) // back hatch
+        mesh(new THREE.CylinderGeometry(0.16, 0.2, 0.24, 16), trim, [0, -0.1, 0], body) // neck
+        mesh(new THREE.CylinderGeometry(0.22, 0.28, 0.12, 20), trim, [0, -0.97, 0], body) // nozzle
+        const flame = mesh(new THREE.ConeGeometry(0.19, 0.42, 16, 1, true), fx(accent2), [0, -1.24, 0], body) // thruster glow
         flame.rotation.x = Math.PI
-        // head = face + cap; pivots at the dome centre so the visor slides over the round top
+        // box head (pivots at its centre): pearl shell, violet lid, framed display, warm speaker blocks
+        const HY = 0.55, ZF = 0.575 // head centre height, face-feature depth (just in front of the screen)
         const head = new THREE.Group()
         head.position.set(0, HY, 0)
         body.add(head)
-        // round porthole visor (a sphere cap tilted slightly up) with a violet rim
-        mesh(new THREE.SphereGeometry(0.92, 32, 8, 0, Math.PI * 2, 0, 0.6), visorMat, [0, 0, 0], head).rotation.x = Math.PI / 2 - 0.15
-        const rimRing = mesh(new THREE.TorusGeometry(0.92 * Math.sin(0.6), 0.04, 8, 40), trim, [0, 0.92 * Math.cos(0.6) * Math.sin(0.15), 0.92 * Math.cos(0.6) * Math.cos(0.15)], head)
-        rimRing.rotation.x = -0.15
-        const RF = 0.935, face = (o: T.Object3D, x: number, y: number) => { // stick o onto the visor surface
-          o.position.set(x, y, Math.sqrt(RF * RF - x * x - y * y))
-          o.rotation.x = -Math.asin(y / RF); o.rotation.y = Math.asin(x / RF)
+        mesh(new RoundedBoxGeometry(1.5, 1.1, 1.1, 3, 0.12), shell, [0, 0, 0], head)
+        mesh(box(1.54, 0.14, 1.14, 0.06), trim, [0, 0.52, 0], head)
+        const frame = rr(1.26, 0.88, 0.15)
+        frame.holes.push(rr(1.08, 0.7, 0.09))
+        mesh(new THREE.ExtrudeGeometry(frame, { depth: 0.07, bevelEnabled: false, curveSegments: 3 }), trim, [0, -0.03, 0.53], head)
+        mesh(new THREE.ShapeGeometry(rr(1.1, 0.72, 0.09), 3), screenMat, [0, -0.03, 0.565], head) // inset display
+        const slitG = new THREE.BoxGeometry(0.02, 0.045, 0.36)
+        for (const sx of [-1, 1]) {
+          mesh(box(0.12, 0.46, 0.56, 0.04), warmMat, [sx * 0.78, -0.03, 0], head)
+          for (const y of [-0.13, -0.03, 0.07]) mesh(slitG, capMat, [sx * 0.84, y, 0], head)
         }
-        const eyeG = new THREE.CapsuleGeometry(0.11, 0.16, 6, 16), arcG = new THREE.TorusGeometry(0.13, 0.04, 8, 20, Math.PI)
-        const barG = new THREE.CapsuleGeometry(0.035, 0.13, 4, 8)
-        const eyes = [0, 1].map(() => { const e = mesh(eyeG, glowMat, [0, 0, 0], head); return e })
-        const arcs = [-0.3, 0.3].map(x => { const a = mesh(arcG, glowMat, [0, 0, 0], head); face(a, x, 0.12); return a })
-        const cheeks = [-0.5, 0.5].map(x => { const c = mesh(new THREE.CircleGeometry(0.08, 16), blushMat, [0, 0, 0], head); face(c, x, -0.08); c.scale.y = 0.6; return c })
+        mesh(box(0.8, 0.46, 0.05, 0.02), trim, [0, -0.03, -0.56], head) // back vent panel
+        for (const y of [-0.13, -0.03, 0.07]) mesh(new THREE.BoxGeometry(0.6, 0.045, 0.02), capMat, [0, y, -0.59], head)
+        // LED face: rounded-square eyes, happy arcs, > < squints, mouths, blush squares
+        const face = (o: T.Object3D, x: number, y: number) => o.position.set(x, y, ZF)
+        const eyeG = new THREE.ShapeGeometry(rr(0.2, 0.24, 0.06), 3), arcG = new THREE.TorusGeometry(0.11, 0.035, 6, 16, Math.PI)
+        const eyes = [0, 1].map(() => mesh(eyeG, glowMat, [0, 0, 0], head))
+        const arcs = [-0.27, 0.27].map(x => { const a = mesh(arcG, glowMat, [0, 0, 0], head); face(a, x, 0.04); return a })
+        const cheeks = [-0.41, 0.41].map(x => { const c = mesh(new THREE.ShapeGeometry(rr(0.13, 0.08, 0.03), 2), blushMat, [0, 0, 0], head); face(c, x, -0.13); return c })
+        const barG = new THREE.BoxGeometry(0.17, 0.05, 0.02)
         const squints = [-1, 1].map(sx => {
           const g = new THREE.Group()
-          face(g, sx * 0.3, 0.12)
+          face(g, sx * 0.27, 0.06)
           head.add(g)
-          mesh(barG, glowMat, [0, 0.04, 0], g).rotation.z = -sx * 1.14
-          mesh(barG, glowMat, [0, -0.04, 0], g).rotation.z = sx * 1.14
+          mesh(barG, glowMat, [0, 0.045, 0], g).rotation.z = -sx * 0.5
+          mesh(barG, glowMat, [0, -0.045, 0], g).rotation.z = sx * 0.5
           return g
         })
-        const mouthG = new THREE.TorusGeometry(0.12, 0.03, 8, 20, Math.PI)
-        const mOpen = mesh(new THREE.SphereGeometry(1, 20, 12), glowMat, [0, 0, 0], head)
+        const mouthG = new THREE.TorusGeometry(0.1, 0.03, 6, 16, Math.PI)
+        const mOpen = mesh(new THREE.ShapeGeometry(rr(1, 1, 0.3), 3), glowMat, [0, 0, 0], head)
         face(mOpen, 0, -0.2)
         const mSmile = mesh(mouthG, glowMat, [0, 0, 0], head)
         face(mSmile, 0, -0.12); mSmile.rotation.z = Math.PI
         const mFrown = mesh(mouthG, glowMat, [0, 0, 0], head)
-        face(mFrown, 0, -0.27)
-        const mOoh = mesh(new THREE.TorusGeometry(0.055, 0.025, 8, 20), glowMat, [0, 0, 0], head)
+        face(mFrown, 0, -0.25)
+        const mOoh = mesh(new THREE.TorusGeometry(0.05, 0.022, 6, 16), glowMat, [0, 0, 0], head)
         face(mOoh, 0, -0.2)
-        // graduation cap with a swinging tassel (its bead is the "thinking" light)
-        mesh(new THREE.CylinderGeometry(0.42, 0.5, 0.22, 24), capMat, [0, 0.76, 0], head)
-        const top = mesh(new THREE.BoxGeometry(1.05, 0.06, 1.05), capMat, [0, 0.9, 0], head)
-        top.rotation.set(0.12, Math.PI / 4, 0)
-        mesh(new THREE.SphereGeometry(0.05, 12, 8), antMat, [0, 0.95, 0], head)
+        // graduation cap, tilted jauntily, with a swinging tassel (its tip is the "thinking" light)
+        const cap = new THREE.Group()
+        cap.position.set(0.1, 0.6, 0)
+        cap.rotation.set(-0.06, 0, -0.16)
+        head.add(cap)
+        mesh(new THREE.CylinderGeometry(0.42, 0.46, 0.2, 24), capMat, [0, 0.06, 0], cap)
+        mesh(new THREE.BoxGeometry(1.1, 0.06, 1.1), capMat, [0, 0.19, 0], cap).rotation.y = Math.PI / 4
+        mesh(new THREE.SphereGeometry(0.05, 12, 8), antMat, [0, 0.24, 0], cap)
         const tassel = new THREE.Group()
-        tassel.position.set(0.72, 0.9, 0.08)
-        head.add(tassel)
+        tassel.position.set(0.74, 0.19, 0)
+        cap.add(tassel)
         mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.3, 6), antMat, [0, -0.15, 0], tassel)
         const ant = mesh(new THREE.ConeGeometry(0.06, 0.16, 10), antMat, [0, -0.34, 0], tassel)
-        // floating mitten hands on invisible shoulder pivots, so gestures read clearly
+        // segmented boxy arms on shoulder pivots; a telescopic piston shows when a hand reaches above the head
+        const upG = box(0.18, 0.22, 0.18, 0.05), elbowG = box(0.2, 0.07, 0.2, 0.03), foreG = box(0.17, 0.16, 0.17, 0.05)
+        const handG = box(0.28, 0.26, 0.22, 0.08), thumbG = box(0.09, 0.13, 0.09, 0.035), pistonG = new THREE.CylinderGeometry(0.045, 0.045, 1, 8)
+        const pistons: T.Mesh[] = []
         const arm = (x: number) => {
           const pivot = new THREE.Group()
-          pivot.position.set(x, -0.25, 0)
+          pivot.position.set(x, -0.3, 0)
           body.add(pivot)
-          const ext = new THREE.Group() // slides along the (invisible) arm so hands can reach above the head
+          const ext = new THREE.Group() // slides along the arm so hands can reach above the head
           pivot.add(ext)
-          const hand = mesh(new THREE.SphereGeometry(0.17, 20, 14), shell, [0, -0.62, 0], ext)
-          hand.scale.set(1, 1.15, 0.8)
-          mesh(new THREE.SphereGeometry(0.07, 12, 8), shell, [Math.sign(x) * -0.15, 0.03, 0.05], hand) // thumb
-          mesh(new THREE.TorusGeometry(0.12, 0.035, 8, 24), trim, [0, -0.47, 0], ext).rotation.x = Math.PI / 2 // cuff
+          mesh(box(0.22, 0.22, 0.24, 0.06), trim, [0, 0, 0], pivot) // shoulder
+          pistons.push(mesh(pistonG, trim, [0, 0, 0], pivot))
+          mesh(upG, shell, [0, -0.2, 0], ext)
+          mesh(elbowG, trim, [0, -0.345, 0], ext)
+          mesh(foreG, shell, [0, -0.46, 0], ext)
+          const hand = mesh(handG, shell, [0, -0.66, 0], ext)
+          mesh(thumbG, shell, [Math.sign(x) * -0.16, 0.02, 0.04], hand)
           return pivot
         }
-        const armL = arm(-0.98), armR = arm(0.98)
+        const armL = arm(-0.68), armR = arm(0.68)
         const marker = new THREE.Group()
-        marker.position.set(0, -0.72, 0.06)
+        marker.position.set(0, -0.76, 0.06)
         armR.children[0].add(marker)
         mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.42, 12), antMat, [0, -0.12, 0], marker)
         mesh(new THREE.ConeGeometry(0.065, 0.12, 12), glowMat, [0, -0.39, 0], marker).rotation.x = Math.PI
 
         // whiteboard (dark glass board with glowing strokes) – lives in the scene so it doesn't turn with the robot
         const board = new THREE.Group()
-        board.position.set(-0.5, 0.45, -1.15)
+        board.position.set(-0.65, 0.45, -1.15)
         scene.add(board)
         const boardMat = new THREE.MeshStandardMaterial({ color: 0x151a33, roughness: 0.5, transparent: true })
         mesh(new THREE.PlaneGeometry(2.7, 1.7), boardMat, [0, 0, 0], board)
@@ -284,19 +313,20 @@ export default function Robot({ state = 'idle', size = 120, className, label = '
           head.rotation.set(p.hx + look.x * p.look, p.hy + look.y * p.look, p.hz)
           armL.rotation.set(p.lx, 0, p.lz); armR.rotation.set(p.rx, 0, p.rz)
           armL.children[0].position.y = armR.children[0].position.y = -0.62 * p.reach
+          pistons.forEach(m => { m.visible = p.reach > 0.01; m.scale.y = 0.62 * p.reach + 0.001; m.position.y = -0.31 * p.reach })
           const open = Math.max(0, p.eye)
           eyes.forEach((e, i) => {
             e.visible = open > 0.02
             e.scale.set(Math.max(0.001, open * (1 + 0.25 * p.wide)), Math.max(0.001, open * blink * (1 + 0.35 * p.wide)), 1)
-            face(e, (i ? 0.3 : -0.3) + p.ex + look.y * p.look * 0.15, 0.12 + p.ey - look.x * p.look * 0.15)
+            face(e, (i ? 0.27 : -0.27) + p.ex + look.y * p.look * 0.15, 0.07 + p.ey - look.x * p.look * 0.15)
           })
-          cheeks.forEach(c => { c.visible = p.happy > 0.05; c.scale.set(p.happy + 0.001, p.happy * 0.6 + 0.001, 1) })
+          cheeks.forEach(c => { c.visible = p.happy > 0.05; c.scale.setScalar(p.happy + 0.001) })
           arcs.forEach(a => show(a, p.happy))
           squints.forEach(g => show(g, p.squint))
           mOpen.visible = p.open > 0.02
-          mOpen.scale.set(0.11 * p.open + 0.001, 0.02 + p.open * 0.09, 0.02)
+          mOpen.scale.set(0.08 + 0.12 * p.open, 0.03 + p.open * 0.13, 1)
           show(mSmile, p.smile); show(mFrown, p.frown); show(mOoh, p.ooh)
-          glowMat.emissiveIntensity = 0.9 * p.glow
+          glowMat.emissiveIntensity = 0.7 * p.glow
           antMat.emissiveIntensity = p.ant
           ant.scale.setScalar(0.9 + p.ant * 0.1)
           chest.scale.setScalar(0.9 + 0.1 * Math.sin(t * 3))
@@ -316,7 +346,7 @@ export default function Robot({ state = 'idle', size = 120, className, label = '
           if (confetti.visible) {
             for (let i = 0; i < confetti.count; i++) {
               const a = i * 2.4, ph = (t * 0.5 + i / confetti.count) % 1
-              dummy.position.set(Math.cos(a) * (0.3 + ph * 1.5), 1.2 + 2.4 * ph - 3.8 * ph * ph, 0.3 + Math.sin(a) * 0.6)
+              dummy.position.set(Math.cos(a) * (0.3 + ph * 1.5), 1.6 + 2.4 * ph - 3.8 * ph * ph, 0.3 + Math.sin(a) * 0.6)
               dummy.rotation.set(t * 4 + i, t * 3 + a, 0)
               dummy.scale.setScalar(p.confetti * (1 - ph * 0.4))
               dummy.updateMatrix()
@@ -324,8 +354,8 @@ export default function Robot({ state = 'idle', size = 120, className, label = '
             }
             confetti.instanceMatrix.needsUpdate = true
           }
-          camera.position.set(0, 0.15 + p.zoom * 0.08, 8.4 + p.zoom)
-          camera.lookAt(0, -0.1 + p.zoom * 0.04, 0)
+          camera.position.set(0, 0.3 + p.zoom * 0.08, 8.4 + p.zoom)
+          camera.lookAt(0, 0.05 + p.zoom * 0.04, 0)
           renderer.render(scene, camera)
         }
         const loop = (now: number) => { draw(now); raf = requestAnimationFrame(loop) }
