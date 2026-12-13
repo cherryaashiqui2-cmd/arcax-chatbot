@@ -52,7 +52,8 @@ export function useConversations(user: string | null) {
     api('/api/conversations').then(r => r.ok ? r.json() : Promise.reject(new Error())).then((list: Conversation[]) => {
       if (!live) return
       saved.current = new Map(list.map(c => [c.id, JSON.stringify(c, noImages)]))
-      setConvs(list)
+      // Keep chats started while the list was loading (they are saved by the effect below).
+      setConvs(cs => [...cs.filter(c => !list.some(l => l.id === c.id)), ...list])
       setLoaded(true)
     }).catch(() => live && setSaveError('Could not load your chats. Check your connection and reload.'))
     return () => { live = false }
