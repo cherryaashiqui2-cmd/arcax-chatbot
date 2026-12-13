@@ -39,21 +39,18 @@ export function voicesFor(lang: string): SpeechSynthesisVoice[] {
   return speechSupported ? speechSynthesis.getVoices().filter(v => !lang || base(v.lang) === base(lang)) : []
 }
 
-export type Gender = 'male' | 'female' | 'child'
 export const voiceGender = (v: SpeechSynthesisVoice): 'male' | 'female' | null =>
   FEMALE.test(v.name) ? 'female' : MALE.test(v.name) ? 'male' : null
 
 /** The user's voice settings (set from Settings → Voice). */
-export const voiceSettings = { gender: 'child' as Gender, expressive: true, rate: 1 }
+export const voiceSettings = { expressive: true, rate: 1 }
 
-/** The chosen voice if it fits the language, else one of the chosen gender, else any voice for that language. */
-export function pickVoice(lang: string, preferred: string, gender: Gender = voiceSettings.gender): SpeechSynthesisVoice | null {
+/** The chosen voice if it fits the language, else a female voice (browsers ship no child voices: raised, it sounds most child-like), else any non-male one. */
+export function pickVoice(lang: string, preferred: string): SpeechSynthesisVoice | null {
   const same = voicesFor(lang)
-  const want = gender === 'child' ? 'female' : gender // browsers ship no child voices: a raised female voice sounds most child-like
-  const other = want === 'male' ? 'female' : 'male'
   return same.find(v => v.name === preferred)
-    ?? same.find(v => voiceGender(v) === want)
-    ?? same.find(v => voiceGender(v) !== other)
+    ?? same.find(v => voiceGender(v) === 'female')
+    ?? same.find(v => voiceGender(v) !== 'male')
     ?? same[0] ?? null
 }
 
@@ -76,8 +73,8 @@ const listeners = new Set<(s: string | null) => void>()
 export function onSentence(cb: (s: string | null) => void) { listeners.add(cb); return () => { listeners.delete(cb) } }
 const emit = (s: string | null) => listeners.forEach(l => l(s))
 
-// Lower pitch and a calm pace give a deep, teacher-like male voice (pitch range is 0–2, default 1).
-const BASE = { male: { pitch: 0.75, rate: 0.95 }, female: { pitch: 1.1, rate: 1 }, child: { pitch: 1.75, rate: 1.08 } }
+// A high pitch and a lively pace give the robot its sweet child voice (pitch range is 0–2, default 1).
+const BASE = { pitch: 1.75, rate: 1.08 }
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x))
 
 /** Queues text sentence by sentence (long single utterances get cut off in some browsers). Returns the last utterance. */
@@ -88,10 +85,10 @@ function say(text: string, lang: string, preferred: string, onEnd?: () => void) 
   if (!parts.length) { onEnd?.(); return null }
   let u: SpeechSynthesisUtterance | null = null
   parts.forEach((part, i) => {
-    u = new SpeechSynthesisUtterance(part)
+    u = new SpeechSynthesisUtterance(part.replace(/XPLNR/gi, 'Explainer')) // XPLNR is short for Explainer: say it that way
     u.lang = voice?.lang ?? lang
     if (voice) u.voice = voice
-    const base = BASE[voiceSettings.gender === 'child' ? 'child' : voiceGender(voice ?? ({ name: '' } as SpeechSynthesisVoice)) ?? voiceSettings.gender]
+    const base = BASE
     const m = voiceSettings.expressive ? mood(part) : { pitch: 0, rate: 0 }
     u.pitch = clamp(base.pitch + m.pitch, 0.1, 2)
     u.rate = clamp((base.rate + m.rate) * voiceSettings.rate, 0.5, 2)

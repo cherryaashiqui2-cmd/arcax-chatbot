@@ -9,7 +9,7 @@ import { isStudent, TOOLS, type Tool } from './tools'
 import { ChatActions } from './Widgets'
 import { LANGUAGES } from '../shared/chat-core'
 import { ACCEPT, addFiles } from './attachments'
-import { liveReader, onSentence, speak, speechSupported, stopSpeaking, voiceGender, voicesFor, voiceSettings, type Gender } from './speech'
+import { liveReader, onSentence, speak, speechSupported, stopSpeaking, voiceGender, voicesFor, voiceSettings } from './speech'
 import { api, applyTheme, newId, streamChat, titleFrom, useConversations, usePersisted, type Attachments, type Conversation, type Message, type Mode, type Theme } from './store'
 
 const MAX_INPUT = 8000
@@ -31,12 +31,11 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
   const k = user ? `arcax.${user}.` : 'arcax.'
   const [theme, setTheme] = usePersisted<Theme>(k + 'theme', 'system')
   const [language, setLanguage] = usePersisted(k + 'language', 'Auto')
-  const [voiceName, setVoiceName] = usePersisted(k + 'voice', '')
+  const [voiceName, setVoiceName] = usePersisted(k + 'childVoice', '') // new key: drops male voices picked before
   const [tutorVoice, setTutorVoice] = usePersisted(k + 'tutorVoice', true) // Live Tutor reads aloud while it draws
-  const [gender, setGender] = usePersisted<Gender>(k + 'voiceType', 'child') // new key: everyone starts on the robot's child voice
   const [expressive, setExpressive] = usePersisted(k + 'expressive', true)
   const [voiceRate, setVoiceRate] = usePersisted(k + 'voiceRate', 1)
-  Object.assign(voiceSettings, { gender, expressive, rate: voiceRate }) // read by speech.ts when it speaks
+  Object.assign(voiceSettings, { expressive, rate: voiceRate }) // read by speech.ts when it speaks
   const [onboarded, setOnboarded] = usePersisted(k + 'onboarded', false)
   const [page, setPage] = useState<Page>(null)
   const [editing, setEditing] = useState(false) // profile form open on the profile page
@@ -504,15 +503,10 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
               </select>
             </label>
             {speechSupported && <fieldset className="voice-set"><legend>🔊 Voice</legend>
-              <label className="row">Voice type
-                <select value={gender} onChange={e => { setGender(e.target.value as Gender); setVoiceName('') }}>
-                  <option value="child">Child (sweet)</option><option value="male">Male (deep)</option><option value="female">Female</option>
-                </select>
-              </label>
               <label className="row">Voice
                 <select value={voiceName} onChange={e => setVoiceName(e.target.value)} data-count={voiceCount}>
-                  <option value="">Auto ({gender === 'male' ? 'best male voice' : gender === 'child' ? 'sweet child voice' : 'best female voice'})</option>
-                  {voicesFor(langCode).filter(v => voiceGender(v) !== (gender === 'male' ? 'female' : 'male')).map(v => <option key={v.name} value={v.name}>{v.name} ({v.lang})</option>)}
+                  <option value="">Auto (sweet child voice)</option>
+                  {voicesFor(langCode).filter(v => voiceGender(v) !== 'male').map(v => <option key={v.name} value={v.name}>{v.name} ({v.lang})</option>)}
                 </select>
               </label>
               <label className="row">Speed
