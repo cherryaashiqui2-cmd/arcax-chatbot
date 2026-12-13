@@ -167,6 +167,19 @@ export function useResults(enabled: boolean) {
   return [results, setResults] as const
 }
 
+/** A number that counts up from 0 when it appears. */
+function CountUp({ to }: { to: number }) {
+  const [n, setN] = useState(0)
+  useEffect(() => {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { setN(to); return }
+    let raf = 0; const t0 = performance.now()
+    const tick = (t: number) => { const k = Math.min(1, (t - t0) / 900); setN(Math.round(to * (1 - (1 - k) ** 3))); if (k < 1) raf = requestAnimationFrame(tick) }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [to])
+  return <>{n}</>
+}
+
 export function ProgressPage({ onPractice }: { onPractice: (subject: string, topic: string) => void }) {
   const [results, setResults] = useResults(true)
   if (!results) return <div className="page"><p className="muted">Loading your progress…</p></div>
@@ -176,10 +189,10 @@ export function ProgressPage({ onPractice }: { onPractice: (subject: string, top
       <h2>📈 My Progress</h2>
       {!results.length ? <div className="card"><p>No quiz results yet. Take an <b>MCQ quiz</b> or <b>Mock exam</b> from the Learning Centre: your scores appear here, and XPLNR uses them to find your weak areas.</p></div> : <>
         <div className="stats">
-          <div className="stat"><b>{s.quizzes}</b><span>quizzes</span></div>
-          <div className="stat"><b>{s.answered}</b><span>questions</span></div>
-          <div className="stat"><b>{s.accuracy}%</b><span>accuracy</span></div>
-          <div className="stat"><b>🔥 {s.streak}</b><span>day streak</span></div>
+          <div className="stat"><b><CountUp to={s.quizzes} /></b><span>quizzes</span></div>
+          <div className="stat"><b><CountUp to={s.answered} /></b><span>questions</span></div>
+          <div className="stat"><b><CountUp to={s.accuracy} />%</b><span>accuracy</span></div>
+          <div className="stat"><b>🔥 <CountUp to={s.streak} /></b><span>day streak</span></div>
         </div>
         <div className="card"><h3>By subject</h3>
           {s.subjects.map(x => <div key={x.subject} className="bar-row"><span>{x.subject}</span>

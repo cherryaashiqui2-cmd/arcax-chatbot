@@ -83,7 +83,8 @@ test('liveReader speaks each finished sentence once while streaming, sweet child
   const spoken: { text: string; pitch: number }[] = []
   const g = globalThis as Record<string, unknown>
   g.SpeechSynthesisUtterance = class { onend: unknown; onerror: unknown; pitch = 1; rate = 1; lang = ''; voice = null; text: string; constructor(text: string) { this.text = text } }
-  g.speechSynthesis = { speaking: false, getVoices: () => [], cancel() {}, speak(u: { text: string; pitch: number }) { spoken.push(u) } }
+  // each sentence "finishes" 10 ms after it starts, like a very fast voice
+  g.speechSynthesis = { speaking: false, getVoices: () => [], cancel() {}, speak(u: { text: string; pitch: number; onend: () => void }) { spoken.push(u); setTimeout(() => u.onend(), 10) } }
   const { liveReader } = await import('../src/speech.ts')
   let ended = 0
   const r = liveReader('en-IN', '', () => ended++)
@@ -91,9 +92,15 @@ test('liveReader speaks each finished sentence once while streaming, sweet child
   r.feed('Hello there. The heart pumps.\n```board\n# Heart\n- pump')
   r.feed('Hello there. The heart pumps.\n```board\n# Heart\n- pump\n```\nIt never sleeps')
   r.done('Hello there. The heart pumps.\n```board\n# Heart\n- pump\n```\nIt never sleeps!')
+  assert.deepEqual(spoken.map(u => u.text), ['Hello there.'], 'one sentence at a time, not all queued at once')
+  assert.equal(ended, 0)
+  await new Promise(r => setTimeout(r, 200))
+  assert.equal(spoken.length, 1, 'pauses between sentences')
+  await new Promise(r => setTimeout(r, 1800))
   assert.deepEqual(spoken.map(u => u.text), ['Hello there.', 'The heart pumps.', 'It never sleeps!'])
   assert.ok(spoken.every(u => u.pitch >= 1.5))
-  assert.equal(ended, 0) // onEnd waits for the last sentence to finish
+  assert.ok(spoken[2].pitch > spoken[0].pitch, 'excited sentence is higher')
+  assert.equal(ended, 1) // onEnd after the last sentence finished
   const r2 = liveReader('en-IN', '', () => {})
   r2.stop()
   assert.equal(r2.feed('Stopped. Not read.'), false)

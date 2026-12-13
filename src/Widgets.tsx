@@ -4,6 +4,21 @@ import { api } from './store'
 /** What widgets inside an answer can do: send a follow-up message to the chat. */
 export const ChatActions = createContext<{ send: (text: string) => void; busy: boolean }>({ send: () => {}, busy: false })
 
+/** Tells the robot how an answer went (App listens for this event). */
+export const react = (how: 'celebrate' | 'oops') => window.dispatchEvent(new CustomEvent('xplnr-react', { detail: how }))
+
+/** A short burst of confetti for a perfect score. */
+export function confetti() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const box = document.createElement('div'); box.className = 'confetti'; box.setAttribute('aria-hidden', 'true')
+  for (let i = 0; i < 80; i++) {
+    const c = document.createElement('i')
+    c.style.cssText = `left:${Math.random() * 100}%;background:hsl(${Math.random() * 360} 90% 60%);animation-delay:${Math.random() * 0.4}s;animation-duration:${1.6 + Math.random() * 1.4}s;--x:${(Math.random() - 0.5) * 200}px;--r:${Math.random() * 720}deg`
+    box.append(c)
+  }
+  document.body.append(box); setTimeout(() => box.remove(), 3500)
+}
+
 interface Question { q: string; options: string[]; answer: number; explain?: string }
 interface QuizData { subject?: string; topic?: string; exam?: boolean; questions: Question[] }
 
@@ -45,6 +60,8 @@ export function Quiz({ src, live }: { src: string; live: boolean }) {
 
   function finish(next: (number | undefined)[]) {
     const score = questions.filter((q, i) => next[i] === q.answer).length
+    if (exam) react(score / questions.length >= 0.7 ? 'celebrate' : 'oops')
+    if (score === questions.length && questions.length > 1) confetti()
     api('/api/progress', {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ subject: quiz!.subject, topic: quiz!.topic, correct: score, total: questions.length, kind: exam ? 'exam' : 'quiz' }),
@@ -55,6 +72,7 @@ export function Quiz({ src, live }: { src: string; live: boolean }) {
     if (show(i) || live) return
     const next = [...picked]; next[i] = o
     setPicked(next)
+    if (!exam) react(o === questions[i].answer ? 'celebrate' : 'oops')
     if (!exam && next.filter(p => p !== undefined).length === questions.length) finish(next)
   }
 

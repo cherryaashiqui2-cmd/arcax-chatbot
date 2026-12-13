@@ -60,12 +60,21 @@ export function pickVoice(lang: string, preferred: string): SpeechSynthesisVoice
  */
 export function mood(sentence: string): { pitch: number; rate: number } {
   let pitch = 0, rate = 0
-  if (/!\s*$/.test(sentence)) { pitch += 0.15; rate += 0.06 }
-  else if (/\?\s*$/.test(sentence)) { pitch += 0.08; rate -= 0.02 }
-  if (/\b(great|awesome|amazing|correct|well done|brilliant|excellent|yay|wow|fantastic|perfect|congrat\w*|super)\b|शाबाश|बहुत बढ़िया/i.test(sentence)) pitch += 0.1
-  if (/\b(careful|important|remember|note|warning|mistake|wrong|never|must|danger)\b|ध्यान/i.test(sentence)) { pitch -= 0.06; rate -= 0.08 }
-  if (/\b(haha|funny|joke|imagine|like a)\b/i.test(sentence)) rate += 0.05
+  if (/!\s*$/.test(sentence)) { pitch += 0.2; rate += 0.06 } // excited
+  else if (/\?\s*$/.test(sentence)) { pitch += 0.16; rate -= 0.04 } // curious, rising
+  if (/\b(great|awesome|amazing|correct|well done|brilliant|excellent|yay|wow|fantastic|perfect|congrat\w*|super|cool)\b|शाबाश|बहुत बढ़िया/i.test(sentence)) { pitch += 0.12; rate += 0.04 }
+  if (/\b(careful|important|remember|note|warning|mistake|wrong|never|must|danger|oops|not quite)\b|ध्यान/i.test(sentence)) { pitch -= 0.16; rate -= 0.12 } // serious, slower
+  if (/\b(haha|funny|joke|imagine|like a|guess what)\b/i.test(sentence)) { pitch += 0.08; rate += 0.05 }
+  if (/^(so|now|first|next|then|finally|step \d)\b/i.test(sentence.trim())) rate -= 0.05 // teacher pacing at each new step
   return { pitch, rate }
+}
+
+/** Breathing room after a sentence, so listeners can follow: longer after questions, exclamations and paragraph ends. */
+export function pauseAfter(sentence: string, paragraphEnd: boolean): number {
+  if (paragraphEnd) return 750
+  if (/\?\s*$/.test(sentence)) return 650
+  if (/!\s*$/.test(sentence)) return 450
+  return 320
 }
 
 // Live captions: what is being spoken right now (the robot shows it in a speech bubble).
@@ -73,43 +82,72 @@ const listeners = new Set<(s: string | null) => void>()
 export function onSentence(cb: (s: string | null) => void) { listeners.add(cb); return () => { listeners.delete(cb) } }
 const emit = (s: string | null) => listeners.forEach(l => l(s))
 
-// A high pitch and a lively pace give the robot its sweet child voice (pitch range is 0–2, default 1).
-const BASE = { pitch: 1.75, rate: 1.08 }
+// A high pitch and a calm pace give the robot its sweet child voice (pitch range is 0–2, default 1); headroom is left for emotions.
+const BASE = { pitch: 1.6, rate: 0.94 }
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x))
 
-/** Queues text sentence by sentence (long single utterances get cut off in some browsers). Returns the last utterance. */
-function say(text: string, lang: string, preferred: string, onEnd?: () => void) {
+// One sentence at a time with a pause after each (queuing all at once makes browsers rush through without breaks).
+type Item = { u: SpeechSynthesisUtterance; text: string; pause: number; onEnd?: () => void }
+const queue: Item[] = []
+let current: Item | null = null, timer: ReturnType<typeof setTimeout> | undefined
+function next() {
+  timer = undefined
+  current = queue.shift() ?? null
+  if (!current) { emit(null); return }
+  const item = current
+  speechSynthesis.speak(item.u)
+  setTimeout(() => finished(item), 6000 + item.text.length * 150) // some browsers never fire onend: don't stall the queue
+}
+function finished(item: Item) {
+  if (current !== item) return
+  current = null
+  item.onEnd?.()
+  timer = setTimeout(next, queue.length ? item.pause : 0)
+}
+function cancelAll() {
+  queue.length = 0; clearTimeout(timer); timer = undefined
+  const c = current; current = null
+  if (speechSupported) speechSynthesis.cancel()
+  c?.onEnd?.()
+}
+
+/** Queues text sentence by sentence. Returns false when there was nothing to say. */
+function say(text: string, lang: string, preferred: string, onEnd?: () => void): boolean {
   lang ||= detectLang(text)
   const voice = pickVoice(lang, preferred)
-  const parts = text.match(/[^.!?।\n]+[.!?।]*/g)?.map(p => p.trim()).filter(Boolean) ?? []
-  if (!parts.length) { onEnd?.(); return null }
-  let u: SpeechSynthesisUtterance | null = null
+  const parts = [...text.matchAll(/[^.!?।\n]+[.!?।]*(\n\s*\n)?/g)].map(m => ({ text: m[0].trim(), para: !!m[1] })).filter(p => p.text)
+  if (!parts.length) { onEnd?.(); return false }
   parts.forEach((part, i) => {
-    u = new SpeechSynthesisUtterance(part.replace(/XPLNR/gi, 'Explainer')) // XPLNR is short for Explainer: say it that way
+    const u = new SpeechSynthesisUtterance(part.text.replace(/XPLNR/gi, 'Explainer')) // XPLNR is short for Explainer: say it that way
     u.lang = voice?.lang ?? lang
     if (voice) u.voice = voice
-    const base = BASE
-    const m = voiceSettings.expressive ? mood(part) : { pitch: 0, rate: 0 }
-    u.pitch = clamp(base.pitch + m.pitch, 0.1, 2)
-    u.rate = clamp((base.rate + m.rate) * voiceSettings.rate, 0.5, 2)
-    u.onstart = () => emit(part)
-    u.onend = () => { if (!speechSynthesis.pending) emit(null); if (onEnd && i === parts.length - 1) onEnd() }
-    if (onEnd && i === parts.length - 1) u.onerror = onEnd
-    speechSynthesis.speak(u)
+    const m = voiceSettings.expressive ? mood(part.text) : { pitch: 0, rate: 0 }
+    u.pitch = clamp(BASE.pitch + m.pitch, 0.1, 2)
+    u.rate = clamp((BASE.rate + m.rate) * voiceSettings.rate, 0.5, 2)
+    const item: Item = { u, text: part.text, pause: pauseAfter(part.text, part.para), onEnd: i === parts.length - 1 ? onEnd : undefined }
+    u.onstart = () => emit(part.text)
+    u.onend = u.onerror = () => finished(item)
+    queue.push(item)
   })
-  return u as SpeechSynthesisUtterance | null
+  if (!current && !timer) next()
+  return true
+}
+
+/** Calls onEnd once everything queued so far has been spoken. */
+function whenDone(onEnd: () => void) {
+  const last = queue.at(-1) ?? current
+  if (last) { const prev = last.onEnd; last.onEnd = () => { prev?.(); onEnd() } } else onEnd()
 }
 
 /** Reads a whole answer aloud. */
 export function speak(md: string, lang: string, preferred: string, onEnd: () => void) {
-  speechSynthesis.cancel()
+  cancelAll()
   say(speechText(md), lang, preferred, onEnd)
 }
 
 /** Reads a reply aloud while it streams in: each finished sentence is queued as soon as it arrives. feed/done return false once stopped. */
 export function liveReader(lang: string, preferred: string, onEnd: () => void) {
   let said = 0 // characters of speechText already queued
-  let last: SpeechSynthesisUtterance | null = null
   let stopped = false
   const take = (md: string, final: boolean) => {
     if (stopped) return false
@@ -117,11 +155,10 @@ export function liveReader(lang: string, preferred: string, onEnd: () => void) {
       const text = speechText(md)
       const end = final ? text.length : Math.max(...['.', '!', '?', '।', '\n'].map(c => text.lastIndexOf(c))) + 1
       if (end > said) {
-        last = say(text.slice(said, end), lang, preferred, final ? onEnd : undefined) ?? last
+        say(text.slice(said, end), lang, preferred)
         said = end
-      } else if (final) {
-        if (last && speechSynthesis.speaking) { last.onend = () => { emit(null); onEnd() }; last.onerror = onEnd } else onEnd()
       }
+      if (final) whenDone(onEnd)
       return true
     } catch { // a speech failure must never break the streamed answer
       stopped = true
@@ -132,4 +169,4 @@ export function liveReader(lang: string, preferred: string, onEnd: () => void) {
   return { feed: (md: string) => take(md, false), done: (md: string) => take(md, true), stop: () => { stopped = true } }
 }
 
-export const stopSpeaking = () => { if (speechSupported) speechSynthesis.cancel(); emit(null) }
+export const stopSpeaking = () => { cancelAll(); emit(null) }

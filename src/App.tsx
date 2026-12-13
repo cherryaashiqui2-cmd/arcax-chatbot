@@ -4,7 +4,7 @@ import type { Me } from './main'
 import type { Profile } from '../shared/profile'
 import { RecoveryCode } from './Login'
 import { Home, ProfileCard, ProfileForm, ProgressPage, ToolForm, ToolGrid } from './Pages'
-import Robot from './Robot'
+import Robot, { type RobotState } from './Robot'
 import { isStudent, TOOLS, type Tool } from './tools'
 import { ChatActions } from './Widgets'
 import { LANGUAGES } from '../shared/chat-core'
@@ -20,6 +20,12 @@ type Recognition = { lang: string; interimResults: boolean; continuous: boolean;
 const SpeechRec = (window as unknown as { SpeechRecognition?: new () => Recognition; webkitSpeechRecognition?: new () => Recognition }).SpeechRecognition
   ?? (window as unknown as { webkitSpeechRecognition?: new () => Recognition }).webkitSpeechRecognition
 const TUTOR_SUGGESTIONS = ['How does the heart pump blood?', 'Draw me the water cycle', 'Teach me fractions', 'How do plants make food?']
+
+/** What the robot says in its bubble when it isn't reading a sentence aloud. */
+const SAYS: Partial<Record<RobotState, string>> = {
+  thinking: 'Hmm, let me think… 🤔', drawing: 'Let me draw this on the board… ✏️', listening: "I'm listening… 👂",
+  celebrate: 'Yay, you got it! 🎉', oops: "Oops! That's okay, let's see why… 💡",
+}
 
 export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) {
   const user = me.username || null // null only in the claude.ai preview (no server)
@@ -42,6 +48,13 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
   const [tool, setTool] = useState<{ tool: Tool; preset?: Record<string, string> } | null>(null)
   const [caption, setCaption] = useState<string | null>(null) // sentence being spoken (robot's speech bubble)
   const [listening, setListening] = useState(false)
+  const [reaction, setReaction] = useState<RobotState | null>(null) // short robot reaction to a quiz answer
+  useEffect(() => {
+    let t = 0
+    const on = (e: Event) => { setReaction((e as CustomEvent<RobotState>).detail); clearTimeout(t); t = window.setTimeout(() => setReaction(null), 2600) }
+    window.addEventListener('xplnr-react', on)
+    return () => { window.removeEventListener('xplnr-react', on); clearTimeout(t) }
+  }, [])
   const recRef = useRef<Recognition | null>(null)
   const [speaking, setSpeaking] = useState<string | null>(null) // `${conversationId}:${messageIndex}`
   const [voiceCount, setVoiceCount] = useState(0) // voices load asynchronously; re-render the Settings list when they arrive
@@ -285,7 +298,10 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
   const messages = active?.messages ?? []
   const lastError = messages.at(-1)?.error
   const student = isStudent(profile?.category)
-  const robotState = busy && !stream?.text ? 'thinking' : speaking || (busy && mode === 'tutor') ? 'talking' : 'idle'
+  // inside an unfinished ``` block of the streaming reply = the tutor is drawing on the board
+  const drawing = busy && mode === 'tutor' && ((stream?.text ?? '').match(/```/g)?.length ?? 0) % 2 === 1
+  const robotState: RobotState = reaction ?? (listening ? 'listening' : busy && !stream?.text ? 'thinking' : drawing ? 'drawing'
+    : speaking || (busy && mode === 'tutor') ? 'talking' : 'idle')
   const showHome = !page && !active && mode === 'chat' && !busy
   const nav: { id: string; icon: string; label: string; on: boolean; go: () => void }[] = [
     { id: 'home', icon: '🏠', label: 'Home', on: showHome, go: () => newChat() },
@@ -394,10 +410,10 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
           ) : (
             <>
             {mode === 'tutor' && (
-              <div className="robot-dock" aria-live="polite">
-                <Robot state={robotState} size={84} />
-                <div className={`bubble-say ${caption || robotState === 'thinking' ? 'show' : ''}`}>
-                  {caption ?? (robotState === 'thinking' ? 'Hmm, let me think… 🤔' : '')}
+              <div className="robot-dock" aria-live="polite" data-mood={robotState}>
+                <Robot state={robotState} size={112} />
+                <div className={`bubble-say ${caption || SAYS[robotState] ? 'show' : ''}`}>
+                  {(robotState === 'celebrate' || robotState === 'oops' ? SAYS[robotState] : caption) ?? SAYS[robotState] ?? ''}
                 </div>
               </div>
             )}
