@@ -3,7 +3,7 @@ import { CopyButton, Markdown } from './Markdown'
 import { LANGUAGES } from '../shared/chat-core'
 import { ACCEPT, addFiles } from './attachments'
 import { speak, speechSupported, stopSpeaking, voicesFor } from './speech'
-import { newId, streamChat, titleFrom, usePersisted, type Attachments, type Conversation, type Message, type Theme } from './store'
+import { newId, streamChat, titleFrom, usePersisted, type Attachments, type Conversation, type Message, type Mode, type Theme } from './store'
 
 const MAX_INPUT = 8000
 const SUGGESTIONS = [
@@ -12,6 +12,7 @@ const SUGGESTIONS = [
   "Explain Newton's three laws of motion simply",
   'Teach me how a computer runs a program',
 ]
+const TUTOR_SUGGESTIONS = ['How does the heart pump blood?', 'Draw me the water cycle', 'Teach me fractions', 'How do plants make food?']
 
 export default function App() {
   const [convs, setConvs] = usePersisted<Conversation[]>('arcax.conversations', [])
@@ -22,6 +23,7 @@ export default function App() {
   const [voiceCount, setVoiceCount] = useState(0) // voices load asynchronously; re-render the Settings list when they arrive
   const [activeId, setActiveId] = useState<string | null>(() => convs[0]?.id ?? null)
   const [input, setInput] = useState('')
+  const [newMode, setNewMode] = useState<Mode>('chat') // mode of the next new conversation
   const [attach, setAttach] = useState<Attachments>({})
   const [attachNote, setAttachNote] = useState<string | null>(null) // "Reading…" or an error about a picked file
   const fileRef = useRef<HTMLInputElement>(null)
@@ -32,10 +34,12 @@ export default function App() {
   // In-app confirm: window.confirm is blocked inside sandboxed frames (e.g. the claude.ai artifact preview).
   const [ask, setAsk] = useState<{ text: string; yes: () => void } | null>(null)
   const abortRef = useRef<AbortController | null>(null)
+  const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set()) // replies written during this visit draw themselves live; saved ones show at once
   const scrollRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
 
   const active = convs.find(c => c.id === activeId) ?? null
+  const mode: Mode = active?.mode ?? newMode
   const langCode = LANGUAGES.find(l => l.name === language)?.code ?? ''
 
   useEffect(() => {
@@ -79,11 +83,12 @@ export default function App() {
   async function run(id: string, history: Message[]) {
     const ctrl = new AbortController()
     abortRef.current = ctrl
+    setFresh(f => new Set(f).add(`${id}:${history.length}`))
     setStream({ id, text: '' })
     let partial = ''
     let reply: Message
     try {
-      reply = { role: 'assistant', content: await streamChat(history, t => { partial = t; setStream({ id, text: t }) }, ctrl.signal, language) }
+      reply = { role: 'assistant', content: await streamChat(history, t => { partial = t; setStream({ id, text: t }) }, ctrl.signal, language, convs.find(c => c.id === id)?.mode ?? mode) }
     } catch (e) {
       reply = ctrl.signal.aborted
         ? { role: 'assistant', content: partial || '_Stopped._' }
@@ -113,7 +118,7 @@ export default function App() {
     let id = active?.id
     if (!id) {
       id = newId()
-      setConvs(cs => [{ id: id!, title: titleFrom(text), messages: [], updatedAt: Date.now() }, ...cs])
+      setConvs(cs => [{ id: id!, title: titleFrom(text), messages: [], updatedAt: Date.now(), mode }, ...cs])
       setActiveId(id)
     }
     const history = [...(active?.messages ?? []).filter(m => !m.error), msg]
@@ -127,8 +132,9 @@ export default function App() {
     void run(active.id, active.messages.filter(m => !m.error))
   }
 
-  function newChat() {
+  function newChat(m: Mode = 'chat') {
     abortRef.current?.abort()
+    setNewMode(m)
     setActiveId(null)
     setSidebarOpen(false)
     inputRef.current?.focus()
@@ -153,7 +159,8 @@ export default function App() {
     <div className="app">
       <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`} aria-label="Conversation history">
         <div className="brand"><span className="logo" aria-hidden>◆</span> ARCAX <b>AI</b></div>
-        <button className="primary wide" onClick={newChat}>＋ New chat</button>
+        <button className="primary wide" onClick={() => newChat()}>＋ New chat</button>
+        <button className={`tutor-btn wide ${mode === 'tutor' && !active ? 'on' : ''}`} onClick={() => newChat('tutor')}>✏️ Live Tutor</button>
         <nav className="history">
           {convs.length === 0 && <p className="muted pad">No conversations yet.</p>}
           {convs.map(c => (
@@ -169,7 +176,7 @@ export default function App() {
                 </form>
               ) : (
                 <>
-                  <button className="conv-title" onClick={() => { setActiveId(c.id); setSidebarOpen(false) }} title={c.title}>{c.title}</button>
+                  <button className="conv-title" onClick={() => { setActiveId(c.id); setSidebarOpen(false) }} title={c.title}>{c.mode === 'tutor' ? '✏️ ' : ''}{c.title}</button>
                   <span className="conv-actions">
                     <button className="icon" aria-label={`Rename ${c.title}`} title="Rename" onClick={() => setRenaming(c.id)}>✎</button>
                     <button className="icon" aria-label={`Delete ${c.title}`} title="Delete" onClick={() => remove(c.id)}>🗑</button>
@@ -186,15 +193,27 @@ export default function App() {
       <main className="main">
         <header className="topbar">
           <button className="icon menu" aria-label="Open conversation history" onClick={() => setSidebarOpen(true)}>☰</button>
-          <h1 className="title">{active?.title ?? 'New chat'}</h1>
+          <h1 className="title">{active?.title ?? (mode === 'tutor' ? '✏️ Live Tutor' : 'New chat')}</h1>
           <select className="lang" value={language} onChange={e => setLanguage(e.target.value)} aria-label="Reply language" title="Reply language">
             {LANGUAGES.map(l => <option key={l.name} value={l.name}>{l.name === 'Auto' ? '🌐 Auto language' : l.name}</option>)}
           </select>
-          <button className="icon" aria-label="New chat" title="New chat" onClick={newChat}>＋</button>
+          <button className="icon" aria-label="New chat" title="New chat" onClick={() => newChat(mode)}>＋</button>
         </header>
 
         <div className="scroll" ref={scrollRef}>
           {messages.length === 0 && !busy ? (
+            mode === 'tutor' ? (
+            <div className="empty">
+              <div className="board tutor-hello animate">
+                <div className="b-title">Hi! I'm your Live Tutor ✏️</div>
+                <div className="b-line">Pick a topic → I'll <mark className="hl">draw</mark> it out</div>
+                <div className="b-line">and explain it step by step!</div>
+              </div>
+              <div className="suggestions">
+                {TUTOR_SUGGESTIONS.map(s => <button key={s} className="chip" onClick={() => send(s)}>{s}</button>)}
+              </div>
+            </div>
+            ) : (
             <div className="empty">
               <div className="orb" aria-hidden />
               <h2>What do you want to learn today?</h2>
@@ -203,9 +222,12 @@ export default function App() {
                 {SUGGESTIONS.map(s => <button key={s} className="chip" onClick={() => send(s)}>{s}</button>)}
               </div>
             </div>
+            )
           ) : (
             <div className="thread" aria-live="polite">
-              {messages.map((m, i) => (
+              {/* The streaming reply is the next item of the same list, so its component (and running
+                  drawing animations) is kept when it becomes the saved message. */}
+              {[...messages, ...(busy && stream.id === active?.id ? [{ role: 'assistant' as const, content: stream.text, streaming: true }] : [])].map((m: Message & { streaming?: boolean }, i) => (
                 <div key={i} className={`msg ${m.role} ${m.error ? 'error' : ''}`}>
                   {m.role === 'user' ? (
                     <div className="bubble">
@@ -220,26 +242,21 @@ export default function App() {
                     </div>
                   ) : (
                     <div className="bubble">
-                      {m.error ? <p role="alert">⚠ {m.content}</p> : <Markdown text={m.content} />}
-                      <div className="msg-actions">
+                      {m.streaming && !m.content ? <div className="typing" aria-label="ARCAX AI is thinking"><i /><i /><i /></div>
+                        : m.error ? <p role="alert">⚠ {m.content}</p>
+                        : <Markdown text={m.content} tutor={mode === 'tutor'} animate={fresh.has(`${active?.id}:${i}`)} />}
+                      {!m.streaming && <div className="msg-actions">
                         {m.error ? <button className="ghost small" onClick={retry} disabled={busy}>↻ Retry</button> : <>
                           <CopyButton text={m.content} label="Copy response" />
                           {speechSupported && <button className="ghost small" onClick={() => toggleSpeak(`${active?.id}:${i}`, m.content)}>
                             {speaking === `${active?.id}:${i}` ? '■ Stop' : '🔊 Listen'}
                           </button>}
                         </>}
-                      </div>
+                      </div>}
                     </div>
                   )}
                 </div>
               ))}
-              {busy && stream.id === active?.id && (
-                <div className="msg assistant">
-                  <div className="bubble">
-                    {stream.text ? <Markdown text={stream.text} /> : <div className="typing" aria-label="ARCAX AI is thinking"><i /><i /><i /></div>}
-                  </div>
-                </div>
-              )}
             </div>
           )}
         </div>
@@ -269,7 +286,7 @@ export default function App() {
               value={input}
               onChange={e => setInput(e.target.value)}
               onKeyDown={onKey}
-              placeholder={lastError ? 'Retry above or send a new message…' : 'Ask any topic to study…'}
+              placeholder={lastError ? 'Retry above or send a new message…' : mode === 'tutor' ? 'What should I draw and explain?' : 'Ask any topic to study…'}
               rows={1}
               maxLength={MAX_INPUT}
               aria-label="Message"

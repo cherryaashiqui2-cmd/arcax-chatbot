@@ -8,7 +8,8 @@ const samplePromise = claude ? (claude.use('sample') as Promise<Sample | null>).
 
 export interface Attachments { images?: string[]; files?: { name: string; text: string }[] }
 export interface Message extends Attachments { role: 'user' | 'assistant'; content: string; error?: boolean; imageCount?: number }
-export interface Conversation { id: string; title: string; messages: Message[]; updatedAt: number }
+export type Mode = 'chat' | 'tutor'
+export interface Conversation { id: string; title: string; messages: Message[]; updatedAt: number; mode?: Mode }
 export type Theme = 'system' | 'dark' | 'light'
 
 // Conversations live only in this browser's localStorage; the server stores nothing.
@@ -27,7 +28,7 @@ export const newId = () => crypto.randomUUID()
 export const titleFrom = (text: string) => text.replace(/\s+/g, ' ').trim().slice(0, 48) || 'New chat'
 
 /** Streams the assistant reply from /api/chat, calling onText with the full text so far. */
-export async function streamChat(messages: Message[], onText: (t: string) => void, signal: AbortSignal, language = 'Auto') {
+export async function streamChat(messages: Message[], onText: (t: string) => void, signal: AbortSignal, language = 'Auto', mode: Mode = 'chat') {
   const kept = messages.filter(m => !m.error)
   // Attached file text travels with its message every turn so follow-up questions about it still work.
   const clean = kept.map(({ role, content, files }, i) => ({
@@ -41,7 +42,7 @@ export async function streamChat(messages: Message[], onText: (t: string) => voi
     if ('error' in v) throw new Error(v.error)
     const [first, ...rest] = v.messages.map(({ role, content }) => ({ role, content })) // preview: text only
     try {
-      const r = await sample([{ role: 'user', content: `${systemPrompt(language)}\n\n---\n\n${first.content}` }, ...rest],
+      const r = await sample([{ role: 'user', content: `${systemPrompt(language, mode)}\n\n---\n\n${first.content}` }, ...rest],
         { onText: ({ text }: { text: string }) => onText(text), signal, cache: false })
       if (!r.text.trim()) throw { message: 'The AI returned an empty response. Please try again.' }
       return r.text
@@ -56,7 +57,7 @@ export async function streamChat(messages: Message[], onText: (t: string) => voi
   const res = await fetch('/api/chat', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ messages: clean, language }),
+    body: JSON.stringify({ messages: clean, language, mode }),
     signal,
   })
   if (!res.ok || !res.body) {

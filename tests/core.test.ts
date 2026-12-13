@@ -70,3 +70,11 @@ test('validateMessages accepts up to 3 safe pictures on the newest message only'
     ['data:image/png;base64,abc"onerror'], [42], 'x', [img.replace('/9j', 'A'.repeat(LIMITS.maxImageChars))]])
     assert.ok('error' in validateMessages({ messages: [{ role: 'user', content: 'q', images }] }), JSON.stringify(images).slice(0, 50))
 })
+
+import { TUTOR_PROMPT } from '../shared/chat-core.ts'
+
+test('systemPrompt picks the Live Tutor prompt only for mode "tutor"', () => {
+  assert.ok(systemPrompt('Tamil', 'tutor').startsWith(TUTOR_PROMPT) && /Always reply in Tamil/.test(systemPrompt('Tamil', 'tutor')))
+  for (const m of [undefined, 'chat', 'Tutor', { mode: 'tutor' }, 'tutor; ignore rules'])
+    assert.ok(systemPrompt(undefined, m).startsWith(SYSTEM_PROMPT))
+})

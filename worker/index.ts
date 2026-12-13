@@ -40,7 +40,7 @@ async function chat(request: Request, env: Env): Promise<Response> {
   if ('error' in v) return json(400, v.error)
   // Pictures go to the Workers AI model (Gemma 4 has vision) as OpenAI-style content parts.
   const hasImages = !!v.messages[v.messages.length - 1].images
-  const messages = [{ role: 'system', content: systemPrompt((body as { language?: unknown }).language) },
+  const messages = [{ role: 'system', content: systemPrompt((body as { language?: unknown }).language, (body as { mode?: unknown }).mode) },
     ...v.messages.map(({ role, content, images }) => images
       ? { role, content: [{ type: 'text', text: content }, ...images.map(url => ({ type: 'image_url', image_url: { url } }))] }
       : { role, content })]

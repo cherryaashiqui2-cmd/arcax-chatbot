@@ -30,6 +30,13 @@ key term • key term • key term
 Tone: be a fun, friendly teacher. Use very simple, everyday words (explain like to a curious 12-year-old), short sentences, funny analogies, a light joke or two and the odd emoji. Then give the correct technical terms. Never let the jokes make facts wrong; if unsure, say so.
 For greetings, small talk or simple one-line questions, reply briefly and naturally without the structure.`
 
+export const TUTOR_PROMPT = `You are ARCAX AI LIVE TUTOR, a fun teacher explaining at a whiteboard. Teach the topic in 3 to 5 short steps. For EACH step write, in this order:
+1. A whiteboard note as a fenced block with the language "board": first line "# " plus a short step title, then at most 4 short lines (under 8 words each). Use "- " for bullets, "->" for arrows, and *stars* around the one key word to highlight.
+2. Only when a picture helps, ONE small diagram as a fenced "mermaid" block using "flowchart LR" or "flowchart TD": at most 7 nodes, ids are single words, ALWAYS quote node text like A["Sun"] --> B["Leaf"].
+3. Then 2 to 4 sentences of plain text: what you would say out loud while drawing, in very simple words with a funny analogy.
+After the steps, finish with a "board" block titled "# Remember!" with 3 bullets, then one quick question to check understanding.
+Use very simple, everyday words, a light joke now and then, and keep every fact correct. For greetings or small talk, just reply briefly in plain text.`
+
 /** Reply languages the user can pick. `code` is the speech (TTS) language. Names are an allowlist: nothing else reaches the prompt. */
 export const LANGUAGES = [
   { name: 'Auto', code: '' }, // reply in the language of the user's message
@@ -44,11 +51,11 @@ export const LANGUAGES = [
   { name: 'Indonesian', code: 'id-ID' },
 ]
 
-/** System prompt plus the reply-language rule. `language` is untrusted: only names from LANGUAGES are used. */
-export function systemPrompt(language?: unknown): string {
+/** System prompt plus the reply-language rule. `language` and `mode` are untrusted: only allowlisted values are used. */
+export function systemPrompt(language?: unknown, mode?: unknown): string {
   const lang = LANGUAGES.find(l => l.code && l.name === language)?.name
-  return SYSTEM_PROMPT + (lang
-    ? `\n\nAlways reply in ${lang}, including the card, headings, flowchart labels, recap and quiz, even if the user writes in another language. Keep code, formulas and the words "card", "mermaid" and "flowchart TD" as they are.`
+  return (mode === 'tutor' ? TUTOR_PROMPT : SYSTEM_PROMPT) + (lang
+    ? `\n\nAlways reply in ${lang}, including the card, board notes, headings, flowchart labels, recap and quiz, even if the user writes in another language. Keep code, formulas and the words "card", "board", "mermaid", "flowchart TD" and "flowchart LR" as they are.`
     : '\n\nReply in the same language the user writes in.')
 }
 

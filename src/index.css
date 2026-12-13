@@ -129,6 +129,28 @@ select { background: var(--panel2); border: 1px solid var(--line); border-radius
 .privacy { font-size: 13.5px; color: var(--muted); background: var(--panel2); border-radius: 12px; padding: 12px 14px; }
 .privacy p { margin: 0 0 6px; }
 
+/* Live Tutor: whiteboard notes and hand-drawn diagrams */
+.tutor-btn { padding: 10px 14px; border: 1.5px dashed var(--accent); color: var(--text); font-weight: 600; }
+.tutor-btn:hover, .tutor-btn.on { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.board { --ink: #1c2b4a; margin: 0 0 1em; padding: 16px 20px; background: #fdfcf7; color: var(--ink);
+  font-family: Kalam, 'Comic Sans MS', cursive; font-size: 20px; line-height: 1.45;
+  border: 2.5px solid #2b3a55; border-radius: 255px 18px 225px 18px / 18px 225px 18px 255px; /* wobbly hand-drawn edge */
+  box-shadow: 3px 4px 0 rgb(0 0 0 / .18); }
+.b-title { font-weight: 700; font-size: 1.3em; color: #b4234a; width: fit-content; max-width: 100%;
+  background: linear-gradient(transparent 82%, rgb(180 35 74 / .35) 82% 94%, transparent 94%); /* marker underline */ }
+.b-line { margin-top: 4px; overflow-wrap: anywhere; }
+.b-dot { color: #1f7a4d; margin-right: 8px; font-weight: 700; }
+.hl { background: linear-gradient(100deg, transparent 2%, #ffe45c 4% 96%, transparent 98%); color: inherit; padding: 0 4px; border-radius: 4px; }
+.board.sketch { padding: 8px; }
+.board .fc-wrap { padding: 4px; }
+.board .fc-wrap svg { max-width: 100%; height: auto; }
+.board.animate .b-title, .board.animate .b-line { animation: write .9s steps(18, end) both; }
+.board.animate .b-line:nth-child(2) { animation-delay: .5s; } .board.animate .b-line:nth-child(3) { animation-delay: 1s; }
+.board.animate .b-line:nth-child(4) { animation-delay: 1.5s; } .board.animate .b-line:nth-child(5) { animation-delay: 2s; }
+.tutor-hello { max-width: 520px; text-align: left; margin-bottom: 8px; }
+@keyframes write { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+@keyframes ink { from { opacity: 0; } to { opacity: 1; } }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
 @keyframes fade { from { opacity: 0; } }
 @keyframes blink { 0%, 80%, 100% { opacity: .25; transform: scale(.8); } 40% { opacity: 1; transform: scale(1); } }

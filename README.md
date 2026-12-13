@@ -10,7 +10,7 @@ A free AI chatbot by **ARCAX TECHNOLOGIES**. It runs entirely on Cloudflare's fr
 - **Storage:** conversations are kept **only in the user's browser** (localStorage). The server stores nothing.
 
 ## Features
-Study mode, 22 reply languages, read-aloud (male voice where the device has one), photo and file attachments (pictures, PDF, text and code files).
+Study mode, ✏️ Live Tutor (whiteboard with handwritten notes and hand-drawn diagrams that draw themselves live, plus a plain-text explanation), 22 reply languages, read-aloud (male voice where the device has one), photo and file attachments (pictures, PDF, text and code files).
 
 New chat · multiple conversations · history sidebar · rename and delete · streaming replies with a typing indicator · Stop button · copy response · Markdown with code blocks and copy-code buttons · Retry on errors · clear messages when the AI is unavailable or rate-limited · dark, light or system theme · "Delete all" in Settings · Enter to send and Shift+Enter for a new line · mobile drawer layout · reduced-motion support.
 

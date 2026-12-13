@@ -1,4 +1,4 @@
-import { memo, useEffect, useId, useState, type ReactNode } from 'react'
+import { Fragment, memo, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 
@@ -36,34 +36,68 @@ function SummaryCard({ text }: { text: string }) {
   )
 }
 
-/** Renders a mermaid flowchart; shows the source instead while it is incomplete (streaming) or invalid. */
-function Flowchart({ code }: { code: string }) {
+/** Live Tutor whiteboard note: "# title", "- bullets", "->" arrows, *highlight*. Lines write themselves in when `animate`. */
+function BoardNote({ text, animate }: { text: string; animate: boolean }) {
+  const lines = text.split('\n').map(l => l.trim()).filter(Boolean)
+  const inline = (t: string) => t.replace(/->/g, '→').split(/\*([^*]+)\*/).map((part, i) =>
+    i % 2 ? <mark key={i} className="hl">{part}</mark> : <Fragment key={i}>{part}</Fragment>)
+  return (
+    <div className={`board ${animate ? 'animate' : ''}`}>
+      {lines.map((l, i) => l.startsWith('#')
+        ? <div key={i} className="b-title">{inline(l.replace(/^#+\s*/, ''))}</div>
+        : l.startsWith('- ')
+          ? <div key={i} className="b-line"><span className="b-dot">•</span>{inline(l.slice(2))}</div>
+          : <div key={i} className="b-line">{inline(l)}</div>)}
+    </div>
+  )
+}
+
+/** Renders a mermaid flowchart; shows the source instead while it is incomplete (streaming) or invalid.
+ *  `sketch` draws it hand-drawn on a whiteboard; `animate` traces each stroke as if drawn live. */
+function Flowchart({ code, sketch = false, animate = false }: { code: string; sketch?: boolean; animate?: boolean }) {
   const id = 'fc' + useId().replace(/[^\w]/g, '')
   const [svg, setSvg] = useState('')
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (!svg || !animate || !ref.current || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    let n = 0
+    for (const el of ref.current.querySelectorAll<SVGGeometryElement>('path, line, polyline, polygon, rect, ellipse, circle')) {
+      const len = el.getTotalLength?.() || 0
+      if (!len) continue
+      el.style.strokeDasharray = `${len}`
+      el.style.strokeDashoffset = `${len}`
+      el.style.animation = `draw .8s ease-out ${Math.min(n++ * 45, 4000)}ms forwards`
+    }
+    ref.current.querySelectorAll<HTMLElement | SVGElement>('foreignObject, text').forEach((el, i) =>
+      el.style.animation = `ink .5s ease-out ${Math.min(300 + i * 250, 4500)}ms both`)
+  }, [svg, animate])
   useEffect(() => {
     let live = true
     const t = setTimeout(async () => { // debounce: the code changes on every streamed token
       try {
         const { default: mermaid } = await import('mermaid') // loaded only when a flowchart appears
         const dark = document.documentElement.dataset.theme !== 'light'
-        mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: dark ? 'dark' : 'default' })
+        if (sketch) await document.fonts?.load('20px Kalam') // mermaid measures label sizes: the font must be ready
+        mermaid.initialize(sketch
+          ? { startOnLoad: false, securityLevel: 'strict', look: 'handDrawn', theme: 'neutral', themeVariables: { fontFamily: 'Kalam, cursive', fontSize: '18px' } }
+          : { startOnLoad: false, securityLevel: 'strict', theme: dark ? 'dark' : 'default' })
         if (!(await mermaid.parse(code, { suppressErrors: true }))) { if (live) setSvg(''); return }
         const out = await mermaid.render(id, code)
         if (live) setSvg(out.svg)
       } catch { if (live) setSvg('') }
     }, 400)
     return () => { live = false; clearTimeout(t) }
-  }, [code, id])
+  }, [code, id, sketch])
   return svg
     // securityLevel 'strict' makes mermaid sanitize the SVG (DOMPurify) and disable click handlers.
-    ? <div className="fc-wrap" role="img" aria-label="Flowchart" dangerouslySetInnerHTML={{ __html: svg }} />
+    ? <div ref={ref} className="fc-wrap" role="img" aria-label="Flowchart" dangerouslySetInnerHTML={{ __html: svg }} />
     : <pre><code>{code}</code></pre>
 }
 
 // react-markdown escapes raw HTML by default, so model output cannot inject markup.
-export const Markdown = memo(function Markdown({ text }: { text: string }) {
+export const Markdown = memo(function Markdown({ text, tutor = false, animate = false }: { text: string; tutor?: boolean; animate?: boolean }) {
   return (
-    <div className="md">
+    <div className={`md ${tutor ? 'tutor' : ''}`}>
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
@@ -73,6 +107,8 @@ export const Markdown = memo(function Markdown({ text }: { text: string }) {
             const lang = /language-([\w+#-]+)/.exec(code?.className ?? '')?.[1] ?? 'code'
             const src = textOf(code?.children).replace(/\n$/, '')
             if (lang === 'card') return <SummaryCard text={src} />
+            if (lang === 'board') return <BoardNote text={src} animate={animate} />
+            if (tutor && lang === 'mermaid') return <div className="board sketch"><Flowchart code={src} sketch animate={animate} /></div>
             return (
               <div className="codeblock">
                 <div className="codebar"><span>{lang === 'mermaid' ? 'flowchart' : lang}</span><CopyButton text={src} label="Copy code" /></div>
