@@ -112,6 +112,7 @@ export function Drawing({ src, animate, live }: { src: string; animate: boolean;
     let stop = false
     const pen = makePen(svg)
     setDrawing(true)
+    box.current.scrollIntoView({ behavior: 'smooth', block: 'center' }) // bring the board into view so the student sees it drawn
     window.dispatchEvent(new CustomEvent('xplnr-drawing', { detail: true }))
     void drawWithPen(svg, pen, () => stop).finally(() => {
       pen.remove()

@@ -423,8 +423,8 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
             {mode === 'tutor' && (
               <div className={`robot-dock ${atBoard ? 'at-board' : ''}`} aria-live="polite" data-mood={atBoard ? 'drawing' : robotState}>
                 <Robot state={robotState} size={112} />
-                <div className={`bubble-say ${caption || SAYS[robotState] ? 'show' : ''}`}>
-                  {(robotState === 'celebrate' || robotState === 'oops' ? SAYS[robotState] : caption) ?? SAYS[robotState] ?? ''}
+                <div className={`bubble-say ${caption || atBoard || SAYS[robotState] ? 'show' : ''}`}>
+                  {(robotState === 'celebrate' || robotState === 'oops' ? SAYS[robotState] : caption) || (atBoard ? 'Watch the board, I\'m drawing it for you… ✏️' : SAYS[robotState]) || ''}
                 </div>
               </div>
             )}
