@@ -65,7 +65,10 @@ async function chat(request: Request, env: Env): Promise<Response> {
         : 'The AI service is currently unavailable. Please try again later.')
     }
     if (!upstream && env.AI) {
-      upstream = await env.AI.run(env.AI_MODEL || DEFAULT_MODEL, { messages, stream: true, max_tokens: MAX_TOKENS }) as ReadableStream<Uint8Array>
+      const model = env.AI_MODEL || DEFAULT_MODEL
+      // Gemma 4 "thinks" by default; its hidden reasoning can use the whole token budget and leave an empty answer.
+      const noThinking = /gemma-4/.test(model) ? { chat_template_kwargs: { enable_thinking: false } } : {}
+      upstream = await env.AI.run(model, { messages, stream: true, max_tokens: MAX_TOKENS, ...noThinking }) as ReadableStream<Uint8Array>
     }
     if (!upstream) return json(503, 'The AI service is not configured on the server yet.')
     return new Response(sseToText(upstream), {
