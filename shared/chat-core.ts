@@ -1,12 +1,14 @@
 // Pure, runtime-agnostic logic for the /api/chat endpoint (tested in tests/core.test.ts).
 
 export type Role = 'user' | 'assistant'
-export interface ChatMessage { role: Role; content: string }
+export interface ChatMessage { role: Role; content: string; images?: string[] }
 
 export const LIMITS = {
   maxMessages: 40, // older turns are dropped, newest kept
-  maxMessageChars: 8000,
-  maxTotalChars: 24000,
+  maxMessageChars: 20000, // room for attached file text
+  maxTotalChars: 30000,
+  maxImages: 3, // pictures, on the newest message only (older ones are dropped to save tokens)
+  maxImageChars: 700_000, // one downscaled JPEG as a data URL is ~100-200 KB
 }
 
 export const SYSTEM_PROMPT = `You are ARCAX AI, a friendly study assistant built by ARCAX TECHNOLOGIES. You help students understand any topic clearly and remember it.
@@ -62,6 +64,14 @@ export function validateMessages(body: unknown): { messages: ChatMessage[] } | {
     if (typeof content !== 'string' || !content.trim()) return { error: 'message content must be a non-empty string' }
     if (content.length > LIMITS.maxMessageChars) return { error: `each message is limited to ${LIMITS.maxMessageChars} characters` }
     messages.push({ role, content })
+  }
+  const images = (raw[raw.length - 1] as { images?: unknown }).images
+  if (images !== undefined) {
+    if (!Array.isArray(images) || images.length > LIMITS.maxImages) return { error: `up to ${LIMITS.maxImages} pictures per message` }
+    for (const img of images)
+      if (typeof img !== 'string' || img.length > LIMITS.maxImageChars || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(img))
+        return { error: 'pictures must be JPEG, PNG or WebP data URLs under 500 KB' }
+    if (images.length) messages[messages.length - 1].images = images
   }
   if (messages[messages.length - 1].role !== 'user') return { error: 'last message must be from the user' }
 

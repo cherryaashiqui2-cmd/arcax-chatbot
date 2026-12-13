@@ -33,16 +33,22 @@ async function chat(request: Request, env: Env): Promise<Response> {
   const ip = request.headers.get('cf-connecting-ip') ?? 'local'
   if (rateLimited(ip)) return json(429, 'Too many requests. Please wait a minute and try again.')
 
-  if (Number(request.headers.get('content-length') ?? 0) > 300_000) return json(413, 'Request too large')
+  if (Number(request.headers.get('content-length') ?? 0) > 2_500_000) return json(413, 'Request too large')
   let body: unknown
   try { body = await request.json() } catch { return json(400, 'Invalid JSON') }
   const v = validateMessages(body)
   if ('error' in v) return json(400, v.error)
-  const messages = [{ role: 'system', content: systemPrompt((body as { language?: unknown }).language) }, ...v.messages]
+  // Pictures go to the Workers AI model (Gemma 4 has vision) as OpenAI-style content parts.
+  const hasImages = !!v.messages[v.messages.length - 1].images
+  const messages = [{ role: 'system', content: systemPrompt((body as { language?: unknown }).language) },
+    ...v.messages.map(({ role, content, images }) => images
+      ? { role, content: [{ type: 'text', text: content }, ...images.map(url => ({ type: 'image_url', image_url: { url } }))] }
+      : { role, content })]
+  if (hasImages && !env.AI) return json(503, 'Picture questions are not available on this server.')
 
   try {
     let upstream: ReadableStream<Uint8Array> | null = null
-    if (env.AI_BASE_URL && env.AI_API_KEY) {
+    if (!hasImages && env.AI_BASE_URL && env.AI_API_KEY) {
       const res = await fetch(`${env.AI_BASE_URL.replace(/\/$/, '')}/chat/completions`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: `Bearer ${env.AI_API_KEY}` },

@@ -6,7 +6,8 @@ type Sample = (input: { role: string; content: string }[], opts: object) => Prom
 const claude = (window as { claude?: { use(name: string): Promise<unknown> } }).claude
 const samplePromise = claude ? (claude.use('sample') as Promise<Sample | null>).catch(() => null) : null
 
-export interface Message { role: 'user' | 'assistant'; content: string; error?: boolean }
+export interface Attachments { images?: string[]; files?: { name: string; text: string }[] }
+export interface Message extends Attachments { role: 'user' | 'assistant'; content: string; error?: boolean; imageCount?: number }
 export interface Conversation { id: string; title: string; messages: Message[]; updatedAt: number }
 export type Theme = 'system' | 'dark' | 'light'
 
@@ -16,7 +17,8 @@ export function usePersisted<T>(key: string, initial: T) {
     try { const s = localStorage.getItem(key); return s ? JSON.parse(s) as T : initial } catch { return initial }
   })
   useEffect(() => {
-    try { localStorage.setItem(key, JSON.stringify(value)) } catch { /* storage full or disabled: keep in memory */ }
+    // Pictures are not saved (they would fill localStorage's ~5 MB fast); imageCount keeps a placeholder.
+    try { localStorage.setItem(key, JSON.stringify(value, (k, v) => (k === 'images' ? undefined : v))) } catch { /* storage full or disabled: keep in memory */ }
   }, [key, value])
   return [value, setValue] as const
 }
@@ -26,12 +28,18 @@ export const titleFrom = (text: string) => text.replace(/\s+/g, ' ').trim().slic
 
 /** Streams the assistant reply from /api/chat, calling onText with the full text so far. */
 export async function streamChat(messages: Message[], onText: (t: string) => void, signal: AbortSignal, language = 'Auto') {
-  const clean = messages.filter(m => !m.error).map(({ role, content }) => ({ role, content }))
+  const kept = messages.filter(m => !m.error)
+  // Attached file text travels with its message every turn so follow-up questions about it still work.
+  const clean = kept.map(({ role, content, files }, i) => ({
+    role,
+    content: (files ?? []).map(f => `Attached file "${f.name}":\n"""\n${f.text}\n"""\n\n`).join('') + content,
+    ...(i === kept.length - 1 && kept[i].images?.length ? { images: kept[i].images } : {}),
+  }))
   const sample = samplePromise && await samplePromise
   if (sample) {
     const v = validateMessages({ messages: clean }) // same limits as the server
     if ('error' in v) throw new Error(v.error)
-    const [first, ...rest] = v.messages
+    const [first, ...rest] = v.messages.map(({ role, content }) => ({ role, content })) // preview: text only
     try {
       const r = await sample([{ role: 'user', content: `${systemPrompt(language)}\n\n---\n\n${first.content}` }, ...rest],
         { onText: ({ text }: { text: string }) => onText(text), signal, cache: false })

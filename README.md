@@ -5,10 +5,13 @@ A free AI chatbot by **ARCAX TECHNOLOGIES**. It runs entirely on Cloudflare's fr
 - **Frontend:** React 19, Vite and TypeScript. Markdown rendering via `react-markdown` + `remark-gfm`.
 - **Backend:** one Cloudflare Worker endpoint (`worker/index.ts`). It validates input, rate-limits, adds the system prompt and streams the reply.
 - **Study mode:** explanations come as a summary card, labelled paragraphs, numbered sections, a Mermaid flowchart (rendered as a diagram), a recap and a short quiz (see `SYSTEM_PROMPT` in `shared/chat-core.ts`).
+- **Attachments:** pictures are downscaled to 1024 px JPEG in the browser and answered by the Workers AI vision model (Gemma 4); PDF and text files are read to text in the browser (pdf.js) and sent with the question (max 15,000 characters). Pictures are not saved in history.
 - **AI:** Groq (`openai/gpt-oss-120b`) first once its key is set, with automatic fallback to the Cloudflare Workers AI binding (no API key). The default model is `@cf/google/gemma-4-26b-a4b-it`. Any OpenAI-compatible provider (Groq, OpenRouter, Gemini…) can be used instead through env vars.
 - **Storage:** conversations are kept **only in the user's browser** (localStorage). The server stores nothing.
 
 ## Features
+Study mode, 22 reply languages, read-aloud (male voice where the device has one), photo and file attachments (pictures, PDF, text and code files).
+
 New chat · multiple conversations · history sidebar · rename and delete · streaming replies with a typing indicator · Stop button · copy response · Markdown with code blocks and copy-code buttons · Retry on errors · clear messages when the AI is unavailable or rate-limited · dark, light or system theme · "Delete all" in Settings · Enter to send and Shift+Enter for a new line · mobile drawer layout · reduced-motion support.
 
 ## Project layout

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { CopyButton, Markdown } from './Markdown'
 import { LANGUAGES } from '../shared/chat-core'
+import { ACCEPT, addFiles } from './attachments'
 import { speak, speechSupported, stopSpeaking, voicesFor } from './speech'
-import { newId, streamChat, titleFrom, usePersisted, type Conversation, type Message, type Theme } from './store'
+import { newId, streamChat, titleFrom, usePersisted, type Attachments, type Conversation, type Message, type Theme } from './store'
 
 const MAX_INPUT = 8000
 const SUGGESTIONS = [
@@ -21,6 +22,9 @@ export default function App() {
   const [voiceCount, setVoiceCount] = useState(0) // voices load asynchronously; re-render the Settings list when they arrive
   const [activeId, setActiveId] = useState<string | null>(() => convs[0]?.id ?? null)
   const [input, setInput] = useState('')
+  const [attach, setAttach] = useState<Attachments>({})
+  const [attachNote, setAttachNote] = useState<string | null>(null) // "Reading…" or an error about a picked file
+  const fileRef = useRef<HTMLInputElement>(null)
   const [stream, setStream] = useState<{ id: string; text: string } | null>(null)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -90,10 +94,22 @@ export default function App() {
     abortRef.current = null
   }
 
+  async function pickFiles(list: FileList | null) {
+    if (!list?.length) return
+    setAttachNote('Reading…')
+    const r = await addFiles(attach, [...list])
+    if (typeof r === 'string') setAttachNote(r)
+    else { setAttach(r); setAttachNote(null) }
+    if (fileRef.current) fileRef.current.value = '' // allow picking the same file again
+  }
+
+  const hasAttach = !!(attach.images?.length || attach.files?.length)
+
   function send(text: string) {
-    text = text.trim()
-    if (!text || busy) return
-    const msg: Message = { role: 'user', content: text.slice(0, MAX_INPUT) }
+    text = text.trim() || (attach.images?.length ? 'Explain this picture.' : attach.files?.length ? 'Explain this file.' : '')
+    if (!text || busy || attachNote === 'Reading…') return
+    const msg: Message = { role: 'user', content: text.slice(0, MAX_INPUT), ...attach, imageCount: attach.images?.length }
+    setAttach({}); setAttachNote(null)
     let id = active?.id
     if (!id) {
       id = newId()
@@ -191,7 +207,18 @@ export default function App() {
             <div className="thread" aria-live="polite">
               {messages.map((m, i) => (
                 <div key={i} className={`msg ${m.role} ${m.error ? 'error' : ''}`}>
-                  {m.role === 'user' ? <div className="bubble">{m.content}</div> : (
+                  {m.role === 'user' ? (
+                    <div className="bubble">
+                      {(m.images?.length || m.files?.length || m.imageCount) ? (
+                        <div className="att-row">
+                          {m.images?.map((src, k) => <img key={k} className="att-img" src={src} alt={`Attached picture ${k + 1}`} />)}
+                          {!m.images && m.imageCount ? <span className="att-file">🖼 {m.imageCount} picture{m.imageCount > 1 ? 's' : ''}</span> : null}
+                          {m.files?.map(f => <span key={f.name} className="att-file">📄 {f.name}</span>)}
+                        </div>
+                      ) : null}
+                      {m.content}
+                    </div>
+                  ) : (
                     <div className="bubble">
                       {m.error ? <p role="alert">⚠ {m.content}</p> : <Markdown text={m.content} />}
                       <div className="msg-actions">
@@ -218,7 +245,25 @@ export default function App() {
         </div>
 
         <form className="composer" onSubmit={e => { e.preventDefault(); send(input) }}>
+          {(hasAttach || attachNote) && (
+            <div className="att-row pending">
+              {attach.images?.map((src, k) => (
+                <span key={k} className="att-chip">
+                  <img className="att-img" src={src} alt={`Picture ${k + 1} to send`} />
+                  <button type="button" className="att-x" aria-label={`Remove picture ${k + 1}`} onClick={() => setAttach(a => ({ ...a, images: a.images?.filter((_, j) => j !== k) }))}>✕</button>
+                </span>
+              ))}
+              {attach.files?.map(f => (
+                <span key={f.name} className="att-chip att-file">📄 {f.name}
+                  <button type="button" className="att-x" aria-label={`Remove ${f.name}`} onClick={() => setAttach(a => ({ ...a, files: a.files?.filter(x => x !== f) }))}>✕</button>
+                </span>
+              ))}
+              {attachNote && <span className={attachNote === 'Reading…' ? 'muted' : 'att-err'} role="status">{attachNote}</span>}
+            </div>
+          )}
           <div className="inputwrap">
+            <input ref={fileRef} type="file" accept={ACCEPT} multiple hidden onChange={e => void pickFiles(e.target.files)} />
+            <button type="button" className="attach" aria-label="Add photos or files" title="Add photos or files" onClick={() => fileRef.current?.click()}>＋</button>
             <textarea
               ref={inputRef}
               value={input}
@@ -232,7 +277,7 @@ export default function App() {
             />
             {busy
               ? <button type="button" className="send stop" aria-label="Stop generating" onClick={() => abortRef.current?.abort()}>■</button>
-              : <button type="submit" className="send" aria-label="Send message" disabled={!input.trim()}>➤</button>}
+              : <button type="submit" className="send" aria-label="Send message" disabled={!input.trim() && !hasAttach}>➤</button>}
           </div>
           <p className="hint">Enter to send · Shift+Enter for a new line · AI can make mistakes, so check important information.</p>
         </form>

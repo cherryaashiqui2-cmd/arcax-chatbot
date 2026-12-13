@@ -101,11 +101,22 @@ button:disabled { opacity: .4; cursor: default; }
 
 /* Composer */
 .composer { padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); max-width: 852px; width: 100%; margin: 0 auto; }
-.inputwrap { display: flex; align-items: flex-end; gap: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 8px 8px 8px 16px; box-shadow: var(--shadow); transition: border-color .15s; }
+.inputwrap { display: flex; align-items: flex-end; gap: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 8px; box-shadow: var(--shadow); transition: border-color .15s; }
 .inputwrap:focus-within { border-color: var(--accent); }
 textarea:focus-visible { outline: none; } /* .inputwrap shows focus */
 textarea { flex: 1; resize: none; border: 0; outline: 0; background: none; padding: 8px 0; max-height: 200px; line-height: 1.5; font-size: 16px; }
 .send { width: 40px; height: 40px; flex-shrink: 0; border-radius: 12px; background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #fff; font-size: 16px; }
+.attach { width: 40px; height: 40px; flex-shrink: 0; border-radius: 50%; background: var(--panel2); color: var(--text); font-size: 20px; }
+.attach:hover { background: var(--line); }
+.att-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; align-items: center; }
+.att-img { width: 64px; height: 64px; object-fit: cover; border-radius: 10px; display: block; }
+.msg.user .att-img { width: 120px; height: 120px; }
+.att-file { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 10px; background: var(--panel2); color: var(--text); font-size: 13.5px; max-width: 100%; overflow-wrap: anywhere; }
+.msg.user .att-file { background: rgb(255 255 255 / .18); color: #fff; }
+.att-chip { position: relative; }
+.att-x { position: absolute; top: -6px; right: -6px; width: 22px; height: 22px; border-radius: 50%; background: var(--text); color: var(--bg); font-size: 11px; display: grid; place-items: center; }
+.att-file .att-x { position: static; width: 18px; height: 18px; }
+.att-err { color: var(--danger); font-size: 13.5px; }
 .send.stop { background: var(--panel2); color: var(--text); }
 .hint { text-align: center; font-size: 12px; color: var(--muted); margin: 8px 0 0; }
 

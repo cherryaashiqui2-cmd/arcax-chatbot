@@ -59,3 +59,14 @@ test('detectLang picks the script language, English otherwise', () => {
   assert.equal(detectLang('ஒளிச்சேர்க்கை'), 'ta-IN')
   assert.equal(detectLang('plain english'), 'en-IN')
 })
+
+test('validateMessages accepts up to 3 safe pictures on the newest message only', () => {
+  const img = 'data:image/jpeg;base64,/9j/4AAQSkZJRg=='
+  const ok1 = validateMessages({ messages: [{ role: 'user', content: 'q', images: [img] }] })
+  assert.ok('messages' in ok1 && ok1.messages[0].images?.[0] === img)
+  const older = validateMessages({ messages: [{ role: 'user', content: 'a', images: [img] }, a('b'), u('c')] })
+  assert.ok('messages' in older && older.messages.every(m => !m.images), 'pictures on older turns are dropped')
+  for (const images of [[img, img, img, img], ['https://evil.example/x.png'], ['data:image/svg+xml;base64,PHN2Zz4='],
+    ['data:image/png;base64,abc"onerror'], [42], 'x', [img.replace('/9j', 'A'.repeat(LIMITS.maxImageChars))]])
+    assert.ok('error' in validateMessages({ messages: [{ role: 'user', content: 'q', images }] }), JSON.stringify(images).slice(0, 50))
+})
