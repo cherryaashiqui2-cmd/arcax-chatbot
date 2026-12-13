@@ -53,6 +53,12 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
   const [caption, setCaption] = useState<string | null>(null) // sentence being spoken (robot's speech bubble)
   const [listening, setListening] = useState(false)
   const [reaction, setReaction] = useState<RobotState | null>(null) // short robot reaction to a quiz answer
+  const [atBoard, setAtBoard] = useState(false) // the robot is drawing a diagram on a board in the lesson
+  useEffect(() => {
+    const on = (e: Event) => setAtBoard((e as CustomEvent<boolean>).detail)
+    window.addEventListener('xplnr-drawing', on)
+    return () => window.removeEventListener('xplnr-drawing', on)
+  }, [])
   useEffect(() => {
     let t = 0
     const on = (e: Event) => { setReaction((e as CustomEvent<RobotState>).detail); clearTimeout(t); t = window.setTimeout(() => setReaction(null), 2600) }
@@ -415,7 +421,7 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
           ) : (
             <>
             {mode === 'tutor' && (
-              <div className="robot-dock" aria-live="polite" data-mood={robotState}>
+              <div className={`robot-dock ${atBoard ? 'at-board' : ''}`} aria-live="polite" data-mood={atBoard ? 'drawing' : robotState}>
                 <Robot state={robotState} size={112} />
                 <div className={`bubble-say ${caption || SAYS[robotState] ? 'show' : ''}`}>
                   {(robotState === 'celebrate' || robotState === 'oops' ? SAYS[robotState] : caption) ?? SAYS[robotState] ?? ''}

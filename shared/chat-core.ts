@@ -48,6 +48,7 @@ How a lesson works:
 - Each teaching reply has, in this order:
   1. A whiteboard note as a fenced block with the language "board": first line "# " plus a short title, then at most 4 short lines (under 8 words each). Use "- " for bullets, "->" for arrows and *stars* around the one key word to highlight.
   2. Only when a picture helps, ONE small diagram as a fenced "mermaid" block using "flowchart LR" or "flowchart TD": at most 7 nodes, single-word ids, ALWAYS quote node text like A["Sun"] --> B["Leaf"].
+  2b. When the concept is a THING with parts or a shape (an organ like the heart or eye, a cell, a flower, an atom, apparatus, a circuit, a geometry figure, a graph), instead DRAW it: ONE fenced block with the language "drawing" holding a simple labelled line drawing in SVG, exactly like <svg viewBox="0 0 400 300" xmlns="http://www.w3.org/2000/svg">...</svg>. Use ONLY path, line, circle, ellipse, rect, polyline, polygon and text elements (no style, script, image, links or CSS). Draw the big outline first, then inner parts, then labels: each label is a short line from the part to a text element of 1-3 words (font-size 14-16). At most 30 shapes and 8 labels; keep everything inside the viewBox; use stroke colours like "#1c2b4a", "#e0245e" (oxygen-poor/red parts) or "#2563eb" (blue parts) and fill="none" or light fills. The robot draws it live with a pen while you explain, so mention what you are drawing in your spoken sentences.
   3. 2-4 sentences of plain text you would say out loud, with a simple analogy.
   4. Exactly ONE check question about this concept as a "quiz" block with one question (format below). Then stop and wait.
 - When the student answers (the app sends "My answer: ..." with right/wrong, or they type): praise a right answer; for a wrong one, kindly explain the mistake and why the right answer is right, re-teaching with a different analogy if needed. Then teach the next concept.
@@ -89,7 +90,7 @@ export function systemPrompt(language?: unknown, mode?: unknown, category?: stri
   const lang = LANGUAGES.find(l => l.code && l.name === language)?.name
   const base = mode === 'tutor' ? TUTOR_PROMPT : !category || category === 'student' ? SYSTEM_PROMPT : WORK_PROMPT
   return base + FORMATS + context + (lang
-    ? `\n\nAlways reply in ${lang}, including the card, board notes, headings, flowchart labels, recap and quiz, even if the user writes in another language. Keep code, formulas, JSON keys and the words "card", "board", "quiz", "flashcards", "mermaid", "flowchart TD" and "flowchart LR" as they are.`
+    ? `\n\nAlways reply in ${lang}, including the card, board notes, headings, flowchart labels, recap and quiz, even if the user writes in another language. Keep code, formulas, JSON keys and the words "card", "board", "drawing", "quiz", "flashcards", "mermaid", "flowchart TD" and "flowchart LR" as they are.`
     : '\n\nReply in the same language the user writes in.')
 }
 

@@ -1,7 +1,8 @@
-import { Fragment, memo, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import ReactMarkdown from 'react-markdown'
+import { createContext, Fragment, memo, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { parseFlow } from './sketchflow'
+import { Drawing } from './Drawing'
 import { Flashcards, Quiz } from './Widgets'
 
 export function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
@@ -119,35 +120,39 @@ function Flowchart({ code, sketch = false, animate = false }: { code: string; sk
     : <SketchFlow code={code} animate={animate} />
 }
 
+// Stable renderers (read options from context) so streaming re-renders keep drawings and animations mounted.
+const MdOptions = createContext({ tutor: false, animate: false, live: false })
+const COMPONENTS: Components = {
+  a: ({ children, href }) => <a href={href} target="_blank" rel="noopener noreferrer nofollow">{children}</a>,
+  pre: function Pre({ children }) {
+    const { tutor, animate, live } = useContext(MdOptions)
+    const code = (children as { props?: { className?: string; children?: ReactNode } })?.props
+    const lang = /language-([\w+#-]+)/.exec(code?.className ?? '')?.[1] ?? 'code'
+    const src = textOf(code?.children).replace(/\n$/, '')
+    if (lang === 'card') return <SummaryCard text={src} />
+    if (lang === 'board') return <BoardNote text={src} animate={animate} />
+    if (lang === 'drawing' || (tutor && lang === 'svg')) return <Drawing src={src} animate={animate} live={live} />
+    if (lang === 'quiz') return <Quiz src={src} live={live} />
+    if (lang === 'flashcards') return <Flashcards src={src} live={live} />
+    if (tutor && lang === 'mermaid') return <div className="board sketch"><Flowchart code={src} sketch animate={animate} /></div>
+    return (
+      <div className="codeblock">
+        <div className="codebar"><span>{lang === 'mermaid' ? 'flowchart' : lang}</span><CopyButton text={src} label="Copy code" /></div>
+        {lang === 'mermaid' ? <Flowchart code={src} /> : <pre>{children}</pre>}
+      </div>
+    )
+  },
+}
+
 // react-markdown escapes raw HTML by default, so model output cannot inject markup.
 // `live`: the answer is still streaming (widgets wait for complete JSON).
 export const Markdown = memo(function Markdown({ text, tutor = false, animate = false, live = false }: { text: string; tutor?: boolean; animate?: boolean; live?: boolean }) {
+  const opts = useMemo(() => ({ tutor, animate, live }), [tutor, animate, live])
   return (
     <div className={`md ${tutor ? 'tutor' : ''}`}>
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        components={{
-          a: ({ children, href }) => <a href={href} target="_blank" rel="noopener noreferrer nofollow">{children}</a>,
-          pre: ({ children }) => {
-            const code = (children as { props?: { className?: string; children?: ReactNode } })?.props
-            const lang = /language-([\w+#-]+)/.exec(code?.className ?? '')?.[1] ?? 'code'
-            const src = textOf(code?.children).replace(/\n$/, '')
-            if (lang === 'card') return <SummaryCard text={src} />
-            if (lang === 'board') return <BoardNote text={src} animate={animate} />
-            if (lang === 'quiz') return <Quiz src={src} live={live} />
-            if (lang === 'flashcards') return <Flashcards src={src} live={live} />
-            if (tutor && lang === 'mermaid') return <div className="board sketch"><Flowchart code={src} sketch animate={animate} /></div>
-            return (
-              <div className="codeblock">
-                <div className="codebar"><span>{lang === 'mermaid' ? 'flowchart' : lang}</span><CopyButton text={src} label="Copy code" /></div>
-                {lang === 'mermaid' ? <Flowchart code={src} /> : <pre>{children}</pre>}
-              </div>
-            )
-          },
-        }}
-      >
-        {text}
-      </ReactMarkdown>
+      <MdOptions.Provider value={opts}>
+        <ReactMarkdown remarkPlugins={[remarkGfm]} components={COMPONENTS}>{text}</ReactMarkdown>
+      </MdOptions.Provider>
     </div>
   )
 })

@@ -3,7 +3,8 @@ import type * as T from 'three' // type-only: erased, three itself is loaded dyn
 
 export type RobotState = 'idle' | 'talking' | 'thinking' | 'happy' | 'drawing' | 'listening' | 'celebrate' | 'oops'
 
-type Props = { state?: RobotState; size?: number; className?: string; label?: string; interactive?: boolean }
+type Props = { state?: RobotState; size?: number; className?: string; label?: string; interactive?: boolean
+  board?: boolean } // board: show its own little whiteboard when drawing (off when it stands at a real one)
 type Anim = RobotState | 'wave' // 'wave' is the short click reaction, never exposed as data-state
 const KEYS = ['bob', 'turn', 'spin', 'shift', 'lean', 'hx', 'hy', 'hz', 'lx', 'lz', 'rx', 'rz', 'eye', 'wide', 'happy', 'squint',
   'smile', 'open', 'ooh', 'frown', 'ex', 'ey', 'glow', 'ant', 'marker', 'board', 'zoom', 'confetti', 'look', 'reach'] as const
@@ -56,7 +57,7 @@ function pose(s: Anim, t: number): Pose {
   }
 }
 
-export default function Robot({ state = 'idle', size = 120, className, label = 'XPLNR robot', interactive = true }: Props) {
+export default function Robot({ state = 'idle', size = 120, className, label = 'XPLNR robot', interactive = true, board: ownBoard = true }: Props) {
   const host = useRef<HTMLDivElement>(null)
   const stateRef = useRef(state)
   const poke = useRef(-1e9) // performance.now() of the last click
@@ -64,6 +65,8 @@ export default function Robot({ state = 'idle', size = 120, className, label = '
   const sizeRef = useRef(size)
   const [mode, setMode] = useState<'loading' | 'ready' | 'fallback'>('loading')
   stateRef.current = state
+  const boardRef = useRef(ownBoard)
+  boardRef.current = ownBoard
   sizeRef.current = size
 
   useEffect(() => {
@@ -332,7 +335,7 @@ export default function Robot({ state = 'idle', size = 120, className, label = '
           chest.scale.setScalar(0.9 + 0.1 * Math.sin(t * 3))
           show(marker, p.marker)
           // board fades/grows in; strokes draw on progressively, looping every 7s
-          board.visible = p.board > 0.01
+          board.visible = boardRef.current && p.board > 0.01
           board.scale.setScalar(0.6 + 0.4 * p.board)
           boardMat.opacity = frameMat.opacity = p.board * 0.95
           ink.forEach(m => (m.opacity = p.board))
