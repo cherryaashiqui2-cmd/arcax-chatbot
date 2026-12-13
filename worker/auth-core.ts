@@ -50,3 +50,21 @@ export function cleanConversation(raw: unknown, id: string) {
     ...(c.mode === 'tutor' && { mode: 'tutor' as const }),
   }
 }
+
+// Recovery code: the way back in after a forgotten password (there is no email). ~100 bits, shown once, stored hashed.
+const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789' // no 0/O, 1/I/L look-alikes
+export function newRecoveryCode() {
+  const b = crypto.getRandomValues(new Uint8Array(20))
+  return [...b].map(x => CODE_CHARS[x % CODE_CHARS.length]).join('').replace(/(.{5})(?!$)/g, '$1-')
+}
+/** Ignores case, spaces and dashes, so a code typed by hand still matches. */
+export const normalizeCode = (c: unknown) => (typeof c === 'string' ? c.toUpperCase().replace(/[^A-Z0-9]/g, '') : '')
+
+/** A quiz/exam result from the app. Returns null if malformed. */
+export function cleanResult(raw: unknown) {
+  const r = (raw ?? {}) as Record<string, unknown>
+  const s = (v: unknown, n: number) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, n) : '')
+  const total = Number(r.total), correct = Number(r.correct)
+  if (!Number.isInteger(total) || !Number.isInteger(correct) || total < 1 || total > 50 || correct < 0 || correct > total) return null
+  return { subject: s(r.subject, 60) || 'General', topic: s(r.topic, 100) || 'Quiz', correct, total, kind: r.kind === 'exam' ? 'exam' : 'quiz' }
+}

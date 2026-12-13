@@ -2,6 +2,7 @@ import { Fragment, memo, useEffect, useId, useLayoutEffect, useRef, useState, ty
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { parseFlow } from './sketchflow'
+import { Flashcards, Quiz } from './Widgets'
 
 export function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
   const [copied, setCopied] = useState(false)
@@ -119,7 +120,8 @@ function Flowchart({ code, sketch = false, animate = false }: { code: string; sk
 }
 
 // react-markdown escapes raw HTML by default, so model output cannot inject markup.
-export const Markdown = memo(function Markdown({ text, tutor = false, animate = false }: { text: string; tutor?: boolean; animate?: boolean }) {
+// `live`: the answer is still streaming (widgets wait for complete JSON).
+export const Markdown = memo(function Markdown({ text, tutor = false, animate = false, live = false }: { text: string; tutor?: boolean; animate?: boolean; live?: boolean }) {
   return (
     <div className={`md ${tutor ? 'tutor' : ''}`}>
       <ReactMarkdown
@@ -132,6 +134,8 @@ export const Markdown = memo(function Markdown({ text, tutor = false, animate = 
             const src = textOf(code?.children).replace(/\n$/, '')
             if (lang === 'card') return <SummaryCard text={src} />
             if (lang === 'board') return <BoardNote text={src} animate={animate} />
+            if (lang === 'quiz') return <Quiz src={src} live={live} />
+            if (lang === 'flashcards') return <Flashcards src={src} live={live} />
             if (tutor && lang === 'mermaid') return <div className="board sketch"><Flowchart code={src} sketch animate={animate} /></div>
             return (
               <div className="codeblock">

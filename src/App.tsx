@@ -1,20 +1,31 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { CopyButton, Markdown } from './Markdown'
+import type { Me } from './main'
+import type { Profile } from '../shared/profile'
+import { RecoveryCode } from './Login'
+import { Home, ProfileCard, ProfileForm, ProgressPage, ToolForm, ToolGrid } from './Pages'
+import Robot from './Robot'
+import { isStudent, TOOLS, type Tool } from './tools'
+import { ChatActions } from './Widgets'
 import { LANGUAGES } from '../shared/chat-core'
 import { ACCEPT, addFiles } from './attachments'
-import { liveReader, speak, speechSupported, stopSpeaking, voicesFor } from './speech'
-import { api, newId, streamChat, titleFrom, useConversations, usePersisted, type Attachments, type Conversation, type Message, type Mode, type Theme } from './store'
+import { liveReader, onSentence, speak, speechSupported, stopSpeaking, voiceGender, voicesFor, voiceSettings, type Gender } from './speech'
+import { api, applyTheme, newId, streamChat, titleFrom, useConversations, usePersisted, type Attachments, type Conversation, type Message, type Mode, type Theme } from './store'
 
 const MAX_INPUT = 8000
-const SUGGESTIONS = [
-  'Explain photosynthesis with a flowchart',
-  'How does the water cycle work?',
-  "Explain Newton's three laws of motion simply",
-  'Teach me how a computer runs a program',
-]
+type Page = 'tools' | 'progress' | 'profile' | null
+// Voice typing: Chrome/Edge/Safari (prefixed); Firefox has none, so the mic button is hidden there.
+type Recognition = { lang: string; interimResults: boolean; continuous: boolean; start(): void; stop(): void
+  onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null; onend: (() => void) | null; onerror: ((e: { error: string }) => void) | null }
+const SpeechRec = (window as unknown as { SpeechRecognition?: new () => Recognition; webkitSpeechRecognition?: new () => Recognition }).SpeechRecognition
+  ?? (window as unknown as { webkitSpeechRecognition?: new () => Recognition }).webkitSpeechRecognition
 const TUTOR_SUGGESTIONS = ['How does the heart pump blood?', 'Draw me the water cycle', 'Teach me fractions', 'How do plants make food?']
 
-export default function App({ user, onLogout }: { user: string | null; onLogout: () => void }) {
+export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) {
+  const user = me.username || null // null only in the claude.ai preview (no server)
+  const [profile, setProfile] = useState<Profile | null>(me.profile)
+  const [hasRecovery, setHasRecovery] = useState(me.hasRecovery)
+  const [newCode, setNewCode] = useState<string | null>(null)
   const { convs, setConvs, loaded, saveError, local, setLocal } = useConversations(user)
   // Each account keeps its own settings on this device (language, voice, theme).
   const k = user ? `arcax.${user}.` : 'arcax.'
@@ -22,9 +33,20 @@ export default function App({ user, onLogout }: { user: string | null; onLogout:
   const [language, setLanguage] = usePersisted(k + 'language', 'Auto')
   const [voiceName, setVoiceName] = usePersisted(k + 'voice', '')
   const [tutorVoice, setTutorVoice] = usePersisted(k + 'tutorVoice', true) // Live Tutor reads aloud while it draws
+  const [gender, setGender] = usePersisted<Gender>(k + 'voiceType', 'child') // new key: everyone starts on the robot's child voice
+  const [expressive, setExpressive] = usePersisted(k + 'expressive', true)
+  const [voiceRate, setVoiceRate] = usePersisted(k + 'voiceRate', 1)
+  Object.assign(voiceSettings, { gender, expressive, rate: voiceRate }) // read by speech.ts when it speaks
+  const [onboarded, setOnboarded] = usePersisted(k + 'onboarded', false)
+  const [page, setPage] = useState<Page>(null)
+  const [editing, setEditing] = useState(false) // profile form open on the profile page
+  const [tool, setTool] = useState<{ tool: Tool; preset?: Record<string, string> } | null>(null)
+  const [caption, setCaption] = useState<string | null>(null) // sentence being spoken (robot's speech bubble)
+  const [listening, setListening] = useState(false)
+  const recRef = useRef<Recognition | null>(null)
   const [speaking, setSpeaking] = useState<string | null>(null) // `${conversationId}:${messageIndex}`
   const [voiceCount, setVoiceCount] = useState(0) // voices load asynchronously; re-render the Settings list when they arrive
-  const [activeId, setActiveId] = useState<string | null>(() => convs[0]?.id ?? null)
+  const [activeId, setActiveId] = useState<string | null>(null)
   const [input, setInput] = useState('')
   const [newMode, setNewMode] = useState<Mode>('chat') // mode of the next new conversation
   const [attach, setAttach] = useState<Attachments>({})
@@ -45,6 +67,13 @@ export default function App({ user, onLogout }: { user: string | null; onLogout:
   const active = convs.find(c => c.id === activeId) ?? null
   const mode: Mode = active?.mode ?? newMode
   const langCode = LANGUAGES.find(l => l.name === language)?.code ?? ''
+
+  useEffect(() => onSentence(setCaption), [])
+
+  function saveProfile(p: Profile) {
+    setProfile(p); setEditing(false); setOnboarded(true)
+    if (p.language) setLanguage(p.language)
+  }
 
   useEffect(() => {
     if (!speechSupported) return
@@ -80,8 +109,10 @@ export default function App({ user, onLogout }: { user: string | null; onLogout:
   const busy = stream !== null
 
   useEffect(() => {
-    const dark = theme === 'dark' || (theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)
-    document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+    applyTheme(theme === 'dark' || (theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+    // An explicit Light/Dark choice wins over later device changes; "Match my device" keeps following them.
+    if (theme === 'system') delete document.documentElement.dataset.locked
+    else document.documentElement.dataset.locked = '1'
   }, [theme])
 
   // Follow the reply while it streams, unless the user scrolled up to read.
@@ -98,12 +129,11 @@ export default function App({ user, onLogout }: { user: string | null; onLogout:
   const update = (id: string, fn: (c: Conversation) => Conversation) =>
     setConvs(cs => cs.map(c => (c.id === id ? fn(c) : c)).sort((a, b) => b.updatedAt - a.updatedAt))
 
-  async function run(id: string, history: Message[]) {
+  async function run(id: string, history: Message[], convMode: Mode) {
     const ctrl = new AbortController()
     abortRef.current = ctrl
     setFresh(f => new Set(f).add(`${id}:${history.length}`))
     setStream({ id, text: '' })
-    const convMode = convs.find(c => c.id === id)?.mode ?? mode
     const key = `${id}:${history.length}`
     const reader = convMode === 'tutor' && tutorVoice && speechSupported
       ? { ...liveReader(langCode, voiceName, () => setSpeaking(s => (s === key ? null : s))), id }
@@ -150,21 +180,25 @@ export default function App({ user, onLogout }: { user: string | null; onLogout:
 
   const hasAttach = !!(attach.images?.length || attach.files?.length)
 
-  function send(text: string) {
+  /** Sends a message; with `opts.mode` it starts a new conversation in that mode (tools, recommendations). */
+  function send(text: string, opts?: { mode: Mode; title?: string }) {
     text = text.trim() || (attach.images?.length ? 'Explain this picture.' : attach.files?.length ? 'Explain this file.' : '')
     if (!text || busy || attachNote === 'Reading…') return
     const msg: Message = { role: 'user', content: text.slice(0, MAX_INPUT), ...attach, imageCount: attach.images?.length }
     setAttach({}); setAttachNote(null)
-    let id = active?.id
+    const convMode = opts?.mode ?? mode
+    const current = opts ? null : active
+    let id = current?.id
     if (!id) {
       id = newId()
-      setConvs(cs => [{ id: id!, title: titleFrom(text), messages: [], updatedAt: Date.now(), mode }, ...cs])
+      setConvs(cs => [{ id: id!, title: titleFrom(opts?.title ?? text), messages: [], updatedAt: Date.now(), mode: convMode }, ...cs])
       setActiveId(id)
     }
-    const history = [...(active?.messages ?? []).filter(m => !m.error), msg]
+    setPage(null); setSidebarOpen(false)
+    const history = [...(current?.messages ?? []).filter(m => !m.error), msg]
     update(id, c => ({ ...c, messages: history, updatedAt: Date.now() }))
     setInput('')
-    void run(id, history)
+    void run(id, history, convMode)
   }
 
   async function logout() {
@@ -182,15 +216,59 @@ export default function App({ user, onLogout }: { user: string | null; onLogout:
 
   function retry() {
     if (!active || busy) return
-    void run(active.id, active.messages.filter(m => !m.error))
+    void run(active.id, active.messages.filter(m => !m.error), mode)
   }
 
   function newChat(m: Mode = 'chat') {
     abortRef.current?.abort()
     setNewMode(m)
     setActiveId(null)
+    setPage(null)
     setSidebarOpen(false)
     inputRef.current?.focus()
+  }
+
+  function openPage(p: Page) { setPage(p); setActiveId(null); setSidebarOpen(false); setEditing(false) }
+
+  function startTool(t: Tool, v: Record<string, string>) {
+    setTool(null)
+    send(t.prompt(v, profile), { mode: t.mode ?? 'chat', title: `${t.icon} ${t.title}: ${Object.values(v)[0] ?? ''}` })
+  }
+  const practice = (subject: string, topic: string) => startTool(TOOLS.find(t => t.id === 'mcq')!, { subject, chapter: topic, count: '5', difficulty: 'Mixed' })
+
+  async function newRecovery() {
+    const r = await api('/api/recovery', { method: 'POST' }).catch(() => null)
+    if (r?.ok) { setNewCode((await r.json()).recovery); setHasRecovery(true); setSettingsOpen(false) }
+  }
+
+  async function clearProfile() {
+    const r = await api('/api/profile', { method: 'DELETE' }).catch(() => null)
+    if (r?.ok) setProfile(null)
+  }
+
+  /** Voice typing into the message box; in the Live Tutor the answer is sent when you stop talking. */
+  function toggleMic() {
+    if (listening) { recRef.current?.stop(); return }
+    if (!SpeechRec) return
+    stopSpeaking()
+    const rec = new SpeechRec()
+    rec.lang = langCode || LANGUAGES.find(l => l.name === profile?.language)?.code || navigator.language
+    rec.interimResults = true
+    rec.continuous = false
+    const before = input ? input.trimEnd() + ' ' : ''
+    let heard = ''
+    rec.onresult = e => {
+      heard = Array.from(e.results, r => r[0].transcript).join('')
+      setInput(before + heard)
+    }
+    rec.onerror = e => setAttachNote(e.error === 'not-allowed' ? 'Microphone access was blocked. Allow it in your browser settings.' : e.error === 'no-speech' ? null : `Voice input error: ${e.error}`)
+    rec.onend = () => {
+      setListening(false); recRef.current = null
+      if (mode === 'tutor' && heard.trim()) send(before + heard)
+    }
+    recRef.current = rec
+    setListening(true)
+    rec.start()
   }
 
   function remove(id: string) {
@@ -207,13 +285,30 @@ export default function App({ user, onLogout }: { user: string | null; onLogout:
 
   const messages = active?.messages ?? []
   const lastError = messages.at(-1)?.error
+  const student = isStudent(profile?.category)
+  const robotState = busy && !stream?.text ? 'thinking' : speaking || (busy && mode === 'tutor') ? 'talking' : 'idle'
+  const showHome = !page && !active && mode === 'chat' && !busy
+  const nav: { id: string; icon: string; label: string; on: boolean; go: () => void }[] = [
+    { id: 'home', icon: '🏠', label: 'Home', on: showHome, go: () => newChat() },
+    { id: 'tutor', icon: '✏️', label: 'Tutor', on: !page && mode === 'tutor', go: () => newChat('tutor') },
+    { id: 'tools', icon: student ? '📚' : '💼', label: student ? 'Learn' : 'Tools', on: page === 'tools', go: () => openPage('tools') },
+    { id: 'progress', icon: '📈', label: 'Progress', on: page === 'progress', go: () => openPage('progress') },
+    { id: 'profile', icon: '👤', label: 'You', on: page === 'profile', go: () => openPage('profile') },
+  ]
+  const title = page === 'tools' ? (student ? 'Learning Centre' : 'Work tools') : page === 'progress' ? 'My Progress' : page === 'profile' ? 'My Profile'
+    : active?.title ?? (mode === 'tutor' ? '✏️ Live Tutor' : 'Home')
 
   return (
+    <ChatActions.Provider value={{ send, busy }}>
     <div className="app">
-      <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`} aria-label="Conversation history">
-        <div className="brand"><span className="logo" aria-hidden>◆</span> ARCAX <b>AI</b></div>
-        <button className="primary wide" onClick={() => newChat()}>＋ New chat</button>
-        <button className={`tutor-btn wide ${mode === 'tutor' && !active ? 'on' : ''}`} onClick={() => newChat('tutor')}>✏️ Live Tutor</button>
+      <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`} aria-label="Menu and conversation history">
+        <div className="brand"><img src="/favicon.svg" alt="" className="logo" /> XPLNR <b>AI</b></div>
+        <button className="primary wide" onClick={() => newChat(mode === 'tutor' && !page ? 'tutor' : 'chat')}>＋ New chat</button>
+        <nav className="side-nav" aria-label="Main">
+          {nav.map(n => <button key={n.id} className={`nav-btn ${n.id === 'tutor' ? 'tutor-btn' : ''} ${n.on ? 'on' : ''}`} aria-current={n.on ? 'page' : undefined} onClick={n.go}>
+            <span aria-hidden>{n.icon}</span> {n.id === 'tools' ? (student ? 'Learning Centre' : 'Work tools') : n.id === 'profile' ? 'My Profile' : n.id === 'tutor' ? 'Live Tutor' : n.label}</button>)}
+        </nav>
+        <p className="side-label">Chats</p>
         <nav className="history">
           {convs.length === 0 && <p className="muted pad">No conversations yet.</p>}
           {convs.map(c => (
@@ -239,7 +334,7 @@ export default function App({ user, onLogout }: { user: string | null; onLogout:
             </div>
           ))}
         </nav>
-        {user && <div className="me">👤 <b>{user}</b> <button className="ghost small" onClick={logout}>Log out</button></div>}
+        {user && <div className="me">👤 <b>{profile?.name ?? user}</b> <button className="ghost small" onClick={logout}>Log out</button></div>}
         <button className="ghost wide" onClick={() => setSettingsOpen(true)}>⚙ Settings</button>
       </aside>
       {sidebarOpen && <div className="scrim" onClick={() => setSidebarOpen(false)} />}
@@ -247,7 +342,7 @@ export default function App({ user, onLogout }: { user: string | null; onLogout:
       <main className="main">
         <header className="topbar">
           <button className="icon menu" aria-label="Open conversation history" onClick={() => setSidebarOpen(true)}>☰</button>
-          <h1 className="title">{active?.title ?? (mode === 'tutor' ? '✏️ Live Tutor' : 'New chat')}</h1>
+          <h1 className="title">{title}</h1>
           <select className="lang" value={language} onChange={e => setLanguage(e.target.value)} aria-label="Reply language" title="Reply language">
             {LANGUAGES.map(l => <option key={l.name} value={l.name}>{l.name === 'Auto' ? '🌐 Auto language' : l.name}</option>)}
           </select>
@@ -255,30 +350,58 @@ export default function App({ user, onLogout }: { user: string | null; onLogout:
         </header>
         {(saveError || !loaded) && <div className={`banner ${saveError ? 'bad' : ''}`} role="status">{saveError ?? 'Loading your chats…'}</div>}
 
-        <div className="scroll" ref={scrollRef}>
-          {messages.length === 0 && !busy ? (
+        <div className={`scroll ${mode === 'tutor' && !page ? 'tutor-space' : ''}`} ref={scrollRef}>
+          {page === 'tools' ? (
+            <div className="page"><h2>{student ? '📚 Learning Centre' : '💼 Work tools'}</h2>
+              <p className="muted">{student ? `Everything is tailored to ${[profile?.grade, profile?.board].filter(Boolean).join(', ') || 'your level'}: pick a tool and fill in the chapter.` : 'Pick a tool, fill in a few details and get a ready-to-use result.'}</p>
+              <ToolGrid category={profile?.category} onPick={t => setTool({ tool: t })} />
+              <h3 className="sec">{student ? '💼 Work tools' : '📚 Study tools'}</h3>
+              <p className="muted">Also available:</p>
+              <ToolGrid category={student ? 'employed' : 'student'} onPick={t => setTool({ tool: t })} />
+            </div>
+          ) : page === 'progress' ? <ProgressPage onPractice={practice} />
+          : page === 'profile' ? (
+            <div className="page">
+              {editing || !profile ? <div className="card"><ProfileForm initial={profile} onSaved={saveProfile} onCancel={profile ? () => setEditing(false) : undefined} /></div>
+                : <ProfileCard profile={profile} onEdit={() => setEditing(true)} />}
+              {profile && !editing && <button className="ghost danger-text" onClick={() => setAsk({ text: 'Clear your saved profile? XPLNR will stop personalising answers until you add it again.', label: 'Clear profile', yes: () => void clearProfile() })}>🗑 Clear saved information</button>}
+              <div className="card"><h3>🔒 Your data</h3>
+                <p className="muted">Your profile, chats and quiz scores are stored privately in your own account storage. They are sent to the AI only to personalise your answers. Pictures are not saved.</p>
+                <div className="row"><button className="ghost" onClick={() => setSettingsOpen(true)}>⚙ Settings & privacy</button>
+                  <button className="ghost" onClick={() => void newRecovery()}>🔑 New recovery code</button></div></div>
+            </div>
+          ) : messages.length === 0 && !busy ? (
             mode === 'tutor' ? (
-            <div className="empty">
+            <div className="empty tutor-empty">
+              <Robot state="happy" size={150} />
               <div className="board tutor-hello animate">
-                <div className="b-title">Hi! I'm your Live Tutor ✏️</div>
-                <div className="b-line">Pick a topic → I'll <mark className="hl">draw</mark> it out</div>
-                <div className="b-line">and explain it step by step!</div>
+                <div className="b-title">Hi{profile?.name ? ` ${profile.name}` : ''}! I'm your Live Tutor ✏️</div>
+                <div className="b-line">I teach <mark className="hl">one idea</mark> at a time,</div>
+                <div className="b-line">draw it, talk it out → then quiz you!</div>
+              </div>
+              <div className="row center">
+                <button className="cta" onClick={() => setTool({ tool: TOOLS.find(t => t.id === 'learn')! })}>📖 Learn a chapter</button>
+                <button className="ghost" onClick={() => fileRef.current?.click()}>📷 Photo of a question</button>
               </div>
               <div className="suggestions">
-                {TUTOR_SUGGESTIONS.map(s => <button key={s} className="chip" onClick={() => send(s)}>{s}</button>)}
+                {TUTOR_SUGGESTIONS.map(q => <button key={q} className="chip" onClick={() => send(q)}>{q}</button>)}
               </div>
             </div>
             ) : (
-            <div className="empty">
-              <div className="orb" aria-hidden />
-              <h2>What do you want to learn today?</h2>
-              <p className="muted">Ask any topic and get a clear, structured explanation with a flowchart, recap and quiz.</p>
-              <div className="suggestions">
-                {SUGGESTIONS.map(s => <button key={s} className="chip" onClick={() => send(s)}>{s}</button>)}
-              </div>
-            </div>
+              <Home profile={profile} convs={convs} hasRecovery={!user || hasRecovery} onTool={(t, preset) => setTool({ tool: t, preset })}
+                onAsk={q => (q ? send(q) : inputRef.current?.focus())} onTutor={() => newChat('tutor')} onOpen={id => { setActiveId(id); setPage(null) }}
+                onEditProfile={() => { openPage('profile'); setEditing(true) }} onRecovery={() => void newRecovery()} onPractice={practice} />
             )
           ) : (
+            <>
+            {mode === 'tutor' && (
+              <div className="robot-dock" aria-live="polite">
+                <Robot state={robotState} size={84} />
+                <div className={`bubble-say ${caption || robotState === 'thinking' ? 'show' : ''}`}>
+                  {caption ?? (robotState === 'thinking' ? 'Hmm, let me think… 🤔' : '')}
+                </div>
+              </div>
+            )}
             <div className="thread" aria-live="polite">
               {/* The streaming reply is the next item of the same list, so its component (and running
                   drawing animations) is kept when it becomes the saved message. */}
@@ -297,9 +420,9 @@ export default function App({ user, onLogout }: { user: string | null; onLogout:
                     </div>
                   ) : (
                     <div className="bubble">
-                      {m.streaming && !m.content ? <div className="typing" aria-label="ARCAX AI is thinking"><i /><i /><i /></div>
+                      {m.streaming && !m.content ? <div className="typing" aria-label="XPLNR AI is thinking"><i /><i /><i /></div>
                         : m.error ? <p role="alert">⚠ {m.content}</p>
-                        : <Markdown text={m.content} tutor={mode === 'tutor'} animate={fresh.has(`${active?.id}:${i}`)} />}
+                        : <Markdown text={m.content} tutor={mode === 'tutor'} animate={fresh.has(`${active?.id}:${i}`)} live={!!m.streaming} />}
                       {!m.streaming && <div className="msg-actions">
                         {m.error ? <button className="ghost small" onClick={retry} disabled={busy}>↻ Retry</button> : <>
                           <CopyButton text={m.content} label="Copy response" />
@@ -313,10 +436,11 @@ export default function App({ user, onLogout }: { user: string | null; onLogout:
                 </div>
               ))}
             </div>
+            </>
           )}
         </div>
 
-        <form className="composer" onSubmit={e => { e.preventDefault(); send(input) }}>
+        {!page && <form className="composer" onSubmit={e => { e.preventDefault(); send(input) }}>
           {(hasAttach || attachNote) && (
             <div className="att-row pending">
               {attach.images?.map((src, k) => (
@@ -336,12 +460,14 @@ export default function App({ user, onLogout }: { user: string | null; onLogout:
           <div className="inputwrap">
             <input ref={fileRef} type="file" accept={ACCEPT} multiple hidden onChange={e => void pickFiles(e.target.files)} />
             <button type="button" className="attach" aria-label="Add photos or files" title="Add photos or files" onClick={() => fileRef.current?.click()}>＋</button>
+            {SpeechRec && <button type="button" className={`mic ${listening ? 'on' : ''}`} aria-label={listening ? 'Stop voice typing' : 'Speak your message'}
+              title={listening ? 'Listening… tap to stop' : 'Speak'} aria-pressed={listening} onClick={toggleMic}>{listening ? '⏺' : '🎙️'}</button>}
             <textarea
               ref={inputRef}
               value={input}
               onChange={e => setInput(e.target.value)}
               onKeyDown={onKey}
-              placeholder={lastError ? 'Retry above or send a new message…' : mode === 'tutor' ? 'What should I draw and explain?' : 'Ask any topic to study…'}
+              placeholder={listening ? 'Listening…' : lastError ? 'Retry above or send a new message…' : mode === 'tutor' ? 'Ask, answer, or tap 🎙️ to talk' : student ? 'Ask anything to learn…' : 'Ask anything: write, plan, research…'}
               rows={1}
               maxLength={MAX_INPUT}
               aria-label="Message"
@@ -352,8 +478,21 @@ export default function App({ user, onLogout }: { user: string | null; onLogout:
               : <button type="submit" className="send" aria-label="Send message" disabled={!input.trim() && !hasAttach}>➤</button>}
           </div>
           <p className="hint">Enter to send · Shift+Enter for a new line · AI can make mistakes, so check important information.</p>
-        </form>
+        </form>}
+        <nav className="tabbar" aria-label="Main">
+          {nav.map(n => <button key={n.id} className={n.on ? 'on' : ''} aria-current={n.on ? 'page' : undefined} onClick={n.go}><span aria-hidden>{n.icon}</span>{n.label}</button>)}
+        </nav>
       </main>
+
+      {!onboarded && !profile && user && loaded && (
+        <div className="modal-bg onboard"><div className="modal wide-modal" role="dialog" aria-modal="true" aria-label="Set up your profile">
+          <ProfileForm initial={null} welcome onSaved={saveProfile} onCancel={() => setOnboarded(true)} />
+        </div></div>
+      )}
+
+      {tool && <ToolForm tool={tool.tool} preset={tool.preset} onClose={() => setTool(null)} onStart={v => startTool(tool.tool, v)} />}
+
+      {newCode && <div className="modal-bg"><RecoveryCode code={newCode} onDone={() => setNewCode(null)} /></div>}
 
       {settingsOpen && (
         <div className="modal-bg" onClick={() => setSettingsOpen(false)}>
@@ -361,32 +500,45 @@ export default function App({ user, onLogout }: { user: string | null; onLogout:
             <h2 id="settings-title">Settings</h2>
             <label className="row">Theme
               <select value={theme} onChange={e => setTheme(e.target.value as Theme)}>
-                <option value="system">System</option><option value="dark">Dark</option><option value="light">Light</option>
+                <option value="system">Match my device</option><option value="dark">Dark</option><option value="light">Light</option>
               </select>
             </label>
-            {speechSupported && (
-              <label className="row">Voice
-                <select value={voiceName} onChange={e => setVoiceName(e.target.value)} data-count={voiceCount}>
-                  <option value="">Auto (male voice if available)</option>
-                  {voicesFor(langCode).map(v => <option key={v.name} value={v.name}>{v.name} ({v.lang})</option>)}
+            {speechSupported && <fieldset className="voice-set"><legend>🔊 Voice</legend>
+              <label className="row">Voice type
+                <select value={gender} onChange={e => { setGender(e.target.value as Gender); setVoiceName('') }}>
+                  <option value="child">Child (sweet)</option><option value="male">Male (deep)</option><option value="female">Female</option>
                 </select>
               </label>
-            )}
-            {speechSupported && (
+              <label className="row">Voice
+                <select value={voiceName} onChange={e => setVoiceName(e.target.value)} data-count={voiceCount}>
+                  <option value="">Auto ({gender === 'male' ? 'best male voice' : gender === 'child' ? 'sweet child voice' : 'best female voice'})</option>
+                  {voicesFor(langCode).filter(v => voiceGender(v) !== (gender === 'male' ? 'female' : 'male')).map(v => <option key={v.name} value={v.name}>{v.name} ({v.lang})</option>)}
+                </select>
+              </label>
+              <label className="row">Speed
+                <select value={String(voiceRate)} onChange={e => setVoiceRate(Number(e.target.value))}>
+                  <option value="0.85">Slow</option><option value="1">Normal</option><option value="1.15">Fast</option>
+                </select>
+              </label>
+              <label className="row">Expressive (emotions)
+                <input type="checkbox" checked={expressive} onChange={e => setExpressive(e.target.checked)} />
+              </label>
               <label className="row">Live Tutor reads aloud
                 <input type="checkbox" checked={tutorVoice} onChange={e => setTutorVoice(e.target.checked)} />
               </label>
-            )}
+              <button type="button" className="ghost small" onClick={() => speak('Hi! I am your XPLNR tutor. Great question! Shall we learn something amazing today?', langCode, voiceName, () => {})}>▶ Test voice</button>
+            </fieldset>}
+            {user && <div className="row"><span>Password recovery</span><button className="ghost small" onClick={() => void newRecovery()}>{hasRecovery ? 'Make a new recovery code' : 'Create recovery code'}</button></div>}
             <div className="privacy">
               <h3>Privacy</h3>
               {user
-                ? <p>Your chats are saved in your own private account storage on ARCAX's server (Cloudflare), so you see them on any device after logging in. Nobody else can see them without your username and password. Pictures are not saved. Your password is stored only as a salted hash.</p>
+                ? <p>Your chats are saved in your own private account storage on XPLNR's server (Cloudflare), so you see them on any device after logging in. Nobody else can see them without your username and password. Pictures are not saved. Your password is stored only as a salted hash.</p>
                 : <p>In this preview your conversations are saved only in this browser (localStorage).</p>}
-              <p>To generate replies, your messages in the current chat are sent to an AI provider to generate replies (Groq, with Cloudflare Workers AI as backup, on the ARCAX website; Claude in the claude.ai preview). Don't share passwords or sensitive personal data.</p>
+              <p>To generate replies, your messages in the current chat are sent to an AI provider to generate replies (Groq, with Cloudflare Workers AI as backup, on the XPLNR website; Claude in the claude.ai preview). Don't share passwords or sensitive personal data.</p>
             </div>
             <div className="row">
               <button className="danger" onClick={() => setAsk({ text: 'Delete ALL your conversations? This cannot be undone.', yes: () => { abortRef.current?.abort(); setConvs([]); setActiveId(null) } })}>Delete all conversations</button>
-              {user && <button className="danger" onClick={() => setAsk({ text: `Delete the account "${user}" and all its chats forever?`, label: 'Delete account', yes: deleteAccount })}>Delete account</button>}
+              {user && <button className="danger" onClick={() => setAsk({ text: `Delete the account "${user}" and all its chats, profile and progress forever?`, label: 'Delete account', yes: deleteAccount })}>Delete account</button>}
               <button className="primary" onClick={() => setSettingsOpen(false)}>Done</button>
             </div>
           </div>
@@ -405,5 +557,6 @@ export default function App({ user, onLogout }: { user: string | null; onLogout:
         </div>
       )}
     </div>
+    </ChatActions.Provider>
   )
 }

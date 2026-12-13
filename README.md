@@ -1,4 +1,4 @@
-# ARCAX AI Chatbot v1.0: study assistant
+# XPLNR AI by ARCAX TECHNOLOGIES: personalised AI teacher & work assistant
 
 A free AI chatbot by **ARCAX TECHNOLOGIES**. It runs entirely on Cloudflare's free tier, as one Cloudflare Worker.
 
@@ -10,7 +10,9 @@ A free AI chatbot by **ARCAX TECHNOLOGIES**. It runs entirely on Cloudflare's fr
 - **Accounts:** username + password login (no email). Each account is its own SQLite-backed Durable Object (`UserStore` in `worker/accounts.ts`) holding only that user's password hash, sessions and chats, so chats are private and follow the user to any device. Cloudflare creates it on deploy (see `wrangler.toml`); nothing to set up.
 
 ## Features
-Study mode, ✏️ Live Tutor (whiteboard with handwritten notes and hand-drawn diagrams that draw themselves live, plus a plain-text explanation), 22 reply languages, read-aloud (male voice where the device has one), photo and file attachments (pictures, PDF, text and code files).
+**Personal platform:** onboarding profile (name, category, class/board or profession, goals, language, style), editable in *My Profile* and sent to the AI as context · Home dashboard · Learning Centre for students (notes, important questions, MCQ quizzes, flashcards, formula sheets, mock exams, study schedules, chapter revision) and Work tools for others (writing, reports, research, plans, brainstorming, tasks, meetings) · interactive quizzes and flashcards · Progress page (accuracy, subjects, weak areas fed back to the AI, streak) · 3D robot (three.js, lazy-loaded) that thinks and talks with live captions in the Live Tutor · voice typing · voice types Child (sweet, default), Male (deep) and Female, with emotional pitch/pace changes · forgot password via a one-time recovery code.
+
+Study mode, ✏️ Live Tutor (whiteboard with handwritten notes and hand-drawn diagrams that draw themselves live, plus a plain-text explanation), 22 reply languages, read-aloud (voices come from the device), photo and file attachments (pictures, PDF, text and code files).
 
 New chat · multiple conversations · history sidebar · rename and delete · streaming replies with a typing indicator · Stop button · copy response · Markdown with code blocks and copy-code buttons · Retry on errors · clear messages when the AI is unavailable or rate-limited · dark, light or system theme · "Delete all" in Settings · Enter to send and Shift+Enter for a new line · mobile drawer layout · reduced-motion support.
 
@@ -65,5 +67,5 @@ If Groq fails or hits its free limit, each request falls back to Workers AI auto
 - **Rate limit:** 15 requests/min per IP. This is *best-effort and per-isolate*. For hard limits, add Cloudflare's Rate Limiting binding or a WAF rule.
 - Model output is rendered as escaped Markdown (no raw HTML), and links open with `noopener`. A strict CSP is applied.
 - **Accounts:** passwords are stored only as PBKDF2-SHA256 hashes (100,000 rounds, per-account salt). Sessions are random 256-bit tokens in an `HttpOnly; Secure; SameSite=Strict` cookie, stored server-side as SHA-256 hashes and valid 30 days. Five wrong passwords lock the account for 15 minutes. Login/sign-up: 10 tries/min per IP, 20 new accounts/hour per IP. Every API except login/sign-up requires a valid session, including `/api/chat`.
-- **Data:** each user's chats (text and attached file text; pictures are not saved) are stored in their own account storage on Cloudflare. Up to 300 chats per account, 1 MB each. Users can delete chats, all chats, or the whole account in Settings. No email, cookies other than the login session, or analytics. **No password reset**: there's no email to send it to. Message text is sent to the AI provider (Groq or Cloudflare) to generate replies.
+- **Data:** each user's chats (text and attached file text; pictures are not saved) are stored in their own account storage on Cloudflare. Up to 300 chats per account, 1 MB each. Users can delete chats, all chats, or the whole account in Settings. No email, cookies other than the login session, or analytics. **Forgot password:** a one-time 20-character recovery code is shown at sign-up (and can be regenerated in Settings); it's stored only as a SHA-256 hash, rotated after use, and a reset logs out all devices. There's no email reset. Wrong codes count toward the lockout. **Profile and quiz scores** (up to 2,000 results) are stored in the same account storage; users can clear the profile, reset progress, or delete the account. Message text is sent to the AI provider (Groq or Cloudflare) to generate replies.
 - Settings (theme, language, voice) are kept per account in the browser's localStorage.

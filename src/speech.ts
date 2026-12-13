@@ -19,6 +19,9 @@ export const detectLang = (text: string) => SCRIPTS.find(([re]) => re.test(text)
 export function speechText(md: string): string {
   return md
     .replace(/```card\n([\s\S]*?)```/g, (_, c: string) => c.split('\n').join('. ')) // card lines are read
+    .replace(/```quiz\n([\s\S]*?)```/g, (_, j: string) => { // quiz questions are read, answers are not
+      try { return '\n' + (JSON.parse(j) as { questions: { q: string }[] }).questions.map(q => q.q).join('\n') + '\n' } catch { return ' ' }
+    })
     .replace(/```[\s\S]*?(```|$)/g, ' ') // flowcharts and code are seen, not heard
     .replace(/`([^`]*)`/g, '$1')
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
@@ -36,18 +39,46 @@ export function voicesFor(lang: string): SpeechSynthesisVoice[] {
   return speechSupported ? speechSynthesis.getVoices().filter(v => !lang || base(v.lang) === base(lang)) : []
 }
 
-/** The chosen voice if it fits the language, else a male-sounding one, else any voice for that language. */
-export function pickVoice(lang: string, preferred: string): SpeechSynthesisVoice | null {
+export type Gender = 'male' | 'female' | 'child'
+export const voiceGender = (v: SpeechSynthesisVoice): 'male' | 'female' | null =>
+  FEMALE.test(v.name) ? 'female' : MALE.test(v.name) ? 'male' : null
+
+/** The user's voice settings (set from Settings → Voice). */
+export const voiceSettings = { gender: 'child' as Gender, expressive: true, rate: 1 }
+
+/** The chosen voice if it fits the language, else one of the chosen gender, else any voice for that language. */
+export function pickVoice(lang: string, preferred: string, gender: Gender = voiceSettings.gender): SpeechSynthesisVoice | null {
   const same = voicesFor(lang)
+  const want = gender === 'child' ? 'female' : gender // browsers ship no child voices: a raised female voice sounds most child-like
+  const other = want === 'male' ? 'female' : 'male'
   return same.find(v => v.name === preferred)
-    ?? same.find(v => MALE.test(v.name) && !FEMALE.test(v.name))
-    ?? same.find(v => !FEMALE.test(v.name))
+    ?? same.find(v => voiceGender(v) === want)
+    ?? same.find(v => voiceGender(v) !== other)
     ?? same[0] ?? null
 }
 
-// Lower pitch and a calm pace give a deeper, teacher-like voice (pitch range is 0–2, default 1).
-const PITCH = 0.75
-const RATE = 0.95
+/**
+ * Emotion from the words and punctuation of one sentence: the browser voices can only change pitch and speed,
+ * so moods are small shifts of those (excited "!", curious "?", warm praise, slower and serious warnings).
+ */
+export function mood(sentence: string): { pitch: number; rate: number } {
+  let pitch = 0, rate = 0
+  if (/!\s*$/.test(sentence)) { pitch += 0.15; rate += 0.06 }
+  else if (/\?\s*$/.test(sentence)) { pitch += 0.08; rate -= 0.02 }
+  if (/\b(great|awesome|amazing|correct|well done|brilliant|excellent|yay|wow|fantastic|perfect|congrat\w*|super)\b|शाबाश|बहुत बढ़िया/i.test(sentence)) pitch += 0.1
+  if (/\b(careful|important|remember|note|warning|mistake|wrong|never|must|danger)\b|ध्यान/i.test(sentence)) { pitch -= 0.06; rate -= 0.08 }
+  if (/\b(haha|funny|joke|imagine|like a)\b/i.test(sentence)) rate += 0.05
+  return { pitch, rate }
+}
+
+// Live captions: what is being spoken right now (the robot shows it in a speech bubble).
+const listeners = new Set<(s: string | null) => void>()
+export function onSentence(cb: (s: string | null) => void) { listeners.add(cb); return () => { listeners.delete(cb) } }
+const emit = (s: string | null) => listeners.forEach(l => l(s))
+
+// Lower pitch and a calm pace give a deep, teacher-like male voice (pitch range is 0–2, default 1).
+const BASE = { male: { pitch: 0.75, rate: 0.95 }, female: { pitch: 1.1, rate: 1 }, child: { pitch: 1.75, rate: 1.08 } }
+const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x))
 
 /** Queues text sentence by sentence (long single utterances get cut off in some browsers). Returns the last utterance. */
 function say(text: string, lang: string, preferred: string, onEnd?: () => void) {
@@ -60,9 +91,13 @@ function say(text: string, lang: string, preferred: string, onEnd?: () => void) 
     u = new SpeechSynthesisUtterance(part)
     u.lang = voice?.lang ?? lang
     if (voice) u.voice = voice
-    u.pitch = PITCH
-    u.rate = RATE
-    if (onEnd && i === parts.length - 1) { u.onend = onEnd; u.onerror = onEnd }
+    const base = BASE[voiceSettings.gender === 'child' ? 'child' : voiceGender(voice ?? ({ name: '' } as SpeechSynthesisVoice)) ?? voiceSettings.gender]
+    const m = voiceSettings.expressive ? mood(part) : { pitch: 0, rate: 0 }
+    u.pitch = clamp(base.pitch + m.pitch, 0.1, 2)
+    u.rate = clamp((base.rate + m.rate) * voiceSettings.rate, 0.5, 2)
+    u.onstart = () => emit(part)
+    u.onend = () => { if (!speechSynthesis.pending) emit(null); if (onEnd && i === parts.length - 1) onEnd() }
+    if (onEnd && i === parts.length - 1) u.onerror = onEnd
     speechSynthesis.speak(u)
   })
   return u as SpeechSynthesisUtterance | null
@@ -88,7 +123,7 @@ export function liveReader(lang: string, preferred: string, onEnd: () => void) {
         last = say(text.slice(said, end), lang, preferred, final ? onEnd : undefined) ?? last
         said = end
       } else if (final) {
-        if (last && speechSynthesis.speaking) { last.onend = onEnd; last.onerror = onEnd } else onEnd()
+        if (last && speechSynthesis.speaking) { last.onend = () => { emit(null); onEnd() }; last.onerror = onEnd } else onEnd()
       }
       return true
     } catch { // a speech failure must never break the streamed answer
@@ -100,4 +135,4 @@ export function liveReader(lang: string, preferred: string, onEnd: () => void) {
   return { feed: (md: string) => take(md, false), done: (md: string) => take(md, true), stop: () => { stopped = true } }
 }
 
-export const stopSpeaking = () => { if (speechSupported) speechSynthesis.cancel() }
+export const stopSpeaking = () => { if (speechSupported) speechSynthesis.cancel(); emit(null) }

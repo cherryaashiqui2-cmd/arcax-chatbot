@@ -81,6 +81,11 @@ export function useConversations(user: string | null) {
     : { convs: local[0], setConvs: local[1], loaded: true, saveError: null, local: [], setLocal: local[1] }
 }
 
+export function applyTheme(dark: boolean) {
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#0b0f1e' : '#f7f5ff')
+}
+
 export const newId = () => crypto.randomUUID()
 export const titleFrom = (text: string) => text.replace(/\s+/g, ' ').trim().slice(0, 48) || 'New chat'
 

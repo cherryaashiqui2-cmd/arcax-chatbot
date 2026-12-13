@@ -1,6 +1,7 @@
 import { rateLimited, systemPrompt, sseToText, validateMessages } from '../shared/chat-core'
 import type { UserStore } from './accounts'
 import { cleanConversation, MAX_CONVERSATION_BYTES, SESSION_DAYS, USERNAME, validPassword } from './auth-core'
+import { cleanProfile, profileContext, type Profile, type WeakTopic } from '../shared/profile'
 
 export { UserStore } from './accounts'
 
@@ -48,23 +49,33 @@ export default {
     if (Number(request.headers.get('content-length') ?? 0) > 2_500_000) return json(413, 'Request too large')
     const ip = request.headers.get('cf-connecting-ip') ?? 'local'
 
-    if ((pathname === '/api/login' || pathname === '/api/signup') && method === 'POST') {
+    if ((pathname === '/api/login' || pathname === '/api/signup' || pathname === '/api/reset') && method === 'POST') {
       if (rateLimited('auth:' + ip, 10)) return json(429, 'Too many tries. Please wait a minute.')
       if (pathname === '/api/signup' && rateLimited('signup:' + ip, 20, 3_600_000)) return json(429, 'Too many new accounts from this network. Try again later.')
-      let body: { username?: unknown; password?: unknown }
+      let body: { username?: unknown; password?: unknown; code?: unknown }
       try { body = await request.json() } catch { return json(400, 'Invalid JSON') }
       const username = typeof body.username === 'string' ? body.username.trim().toLowerCase() : ''
       if (!USERNAME.test(username)) return json(400, 'Username: 3-20 letters, numbers or _')
       if (!validPassword(body.password)) return json(400, 'Password: at least 8 characters')
       const store = env.USERS.get(env.USERS.idFromName(username))
-      const secret = pathname === '/api/signup' ? await store.signup(body.password) : await store.login(body.password)
-      if (secret === 'locked') return json(429, 'Too many wrong passwords. This account is locked for 15 minutes.')
-      if (!secret) return pathname === '/api/signup' ? json(409, 'That username is taken.') : json(401, 'Wrong username or password.')
-      return ok({ username }, { 'set-cookie': cookie(`${username}.${secret}`, SESSION_DAYS * 86400) })
+      if (pathname === '/api/reset' && typeof body.code !== 'string') return json(400, 'Enter your recovery code.')
+      const r = pathname === '/api/signup' ? await store.signup(body.password)
+        : pathname === '/api/reset' ? await store.reset(body.code as string, body.password)
+        : await store.login(body.password)
+      if (r === 'locked') return json(429, 'Too many wrong tries. This account is locked for 15 minutes.')
+      if (!r) return pathname === '/api/signup' ? json(409, 'That username is taken.')
+        : pathname === '/api/reset' ? json(401, 'Wrong username or recovery code.') : json(401, 'Wrong username or password.')
+      const secret = typeof r === 'string' ? r : r.secret
+      // A new recovery code is shown once (after sign-up or a reset); only its hash is stored.
+      return ok({ username, ...(typeof r === 'object' && { recovery: r.recovery }) },
+        { 'set-cookie': cookie(`${username}.${secret}`, SESSION_DAYS * 86400) })
     }
 
     const user = await currentUser(request, env)
-    if (pathname === '/api/me' && method === 'GET') return ok({ username: user?.username ?? null }) // 200 either way: "logged out" is not an error
+    // 200 either way: "logged out" is not an error
+    if (pathname === '/api/me' && method === 'GET') return ok(user
+      ? { username: user.username, profile: await user.store.profile(), hasRecovery: await user.store.hasRecovery() }
+      : { username: null })
     if (!user) return json(401, 'Please log in.')
 
     if (pathname === '/api/logout' && method === 'POST') {
@@ -75,7 +86,22 @@ export default {
       await user.store.deleteAccount()
       return ok(undefined, { 'set-cookie': cookie('', 0) })
     }
-    if (pathname === '/api/chat' && method === 'POST') return chat(request, env, ip)
+    if (pathname === '/api/chat' && method === 'POST') return chat(request, env, ip, await user.store.chatContext())
+    if (pathname === '/api/recovery' && method === 'POST') return ok({ recovery: await user.store.newRecovery() })
+    if (pathname === '/api/profile') {
+      if (method === 'PUT') {
+        const p = cleanProfile(await request.json().catch(() => null))
+        if (!p) return json(400, 'Please give your name and choose a category.')
+        await user.store.setProfile(p)
+        return ok(p)
+      }
+      if (method === 'DELETE') { await user.store.setProfile(null); return ok() }
+    }
+    if (pathname === '/api/progress') {
+      if (method === 'GET') return ok(await user.store.results())
+      if (method === 'POST') return (await user.store.addResult(await request.json().catch(() => null))) ? ok() : json(400, 'Invalid result')
+      if (method === 'DELETE') { await user.store.clearResults(); return ok() }
+    }
     if (pathname === '/api/conversations') {
       if (method === 'GET') return new Response(await user.store.list(), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
       if (method === 'DELETE') { await user.store.clear(); return ok() }
@@ -95,7 +121,7 @@ export default {
   },
 }
 
-async function chat(request: Request, env: Env, ip: string): Promise<Response> {
+async function chat(request: Request, env: Env, ip: string, ctx: { profile: Profile | null; weak: WeakTopic[] }): Promise<Response> {
   if (rateLimited(ip)) return json(429, 'Too many requests. Please wait a minute and try again.')
   let body: unknown
   try { body = await request.json() } catch { return json(400, 'Invalid JSON') }
@@ -103,7 +129,8 @@ async function chat(request: Request, env: Env, ip: string): Promise<Response> {
   if ('error' in v) return json(400, v.error)
   // Pictures go to the Workers AI model (Gemma 4 has vision) as OpenAI-style content parts.
   const hasImages = !!v.messages[v.messages.length - 1].images
-  const messages = [{ role: 'system', content: systemPrompt((body as { language?: unknown }).language, (body as { mode?: unknown }).mode) },
+  const messages = [{ role: 'system', content: systemPrompt((body as { language?: unknown }).language, (body as { mode?: unknown }).mode,
+    ctx.profile?.category, profileContext(ctx.profile, ctx.weak)) },
     ...v.messages.map(({ role, content, images }) => images
       ? { role, content: [{ type: 'text', text: content }, ...images.map(url => ({ type: 'image_url', image_url: { url } }))] }
       : { role, content })]
