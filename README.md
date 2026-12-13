@@ -1,10 +1,11 @@
-# ARCAX AI Chatbot v1.0
+# ARCAX AI Chatbot v1.0: study assistant
 
 A free AI chatbot by **ARCAX TECHNOLOGIES**. It runs entirely on Cloudflare's free tier, as one Cloudflare Worker.
 
 - **Frontend:** React 19, Vite and TypeScript. Markdown rendering via `react-markdown` + `remark-gfm`.
 - **Backend:** one Cloudflare Worker endpoint (`worker/index.ts`). It validates input, rate-limits, adds the system prompt and streams the reply.
-- **AI:** Cloudflare Workers AI binding (no API key). The default model is `@cf/google/gemma-4-26b-a4b-it`. Any OpenAI-compatible provider (Groq, OpenRouter, Gemini…) can be used instead through env vars.
+- **Study mode:** explanations come as a summary card, labelled paragraphs, numbered sections, a Mermaid flowchart (rendered as a diagram), a recap and a short quiz (see `SYSTEM_PROMPT` in `shared/chat-core.ts`).
+- **AI:** Groq (`openai/gpt-oss-120b`) first once its key is set, with automatic fallback to the Cloudflare Workers AI binding (no API key). The default model is `@cf/google/gemma-4-26b-a4b-it`. Any OpenAI-compatible provider (Groq, OpenRouter, Gemini…) can be used instead through env vars.
 - **Storage:** conversations are kept **only in the user's browser** (localStorage). The server stores nothing.
 
 ## Features
@@ -40,15 +41,15 @@ npm run preview    # full stack via wrangler; Workers AI needs `npx wrangler log
 
 **Option B: CLI.** `npx wrangler login`, then `npm run deploy`.
 
-### Switching to another free provider (optional)
-Set these in the Worker's Settings → Variables and Secrets:
-- `AI_BASE_URL`, for example `https://api.groq.com/openai/v1`
-- `AI_OPENAI_MODEL`, for example `llama-3.3-70b-versatile`
-- `AI_API_KEY` as an **encrypted secret** (`npx wrangler secret put AI_API_KEY`). Never commit it.
+### Groq (primary) + Workers AI (fallback)
+`wrangler.toml` already sets `AI_BASE_URL`, `AI_OPENAI_MODEL` and `AI_REASONING_EFFORT` for Groq. Groq is used only once the key exists:
+1. Create a free key at https://console.groq.com/keys.
+2. Cloudflare dashboard → Workers & Pages → arcax-chatbot → Settings → Variables and Secrets → Add → type **Secret**, name `AI_API_KEY`, paste the key → Deploy.
 
-When both `AI_BASE_URL` and `AI_API_KEY` are set, that provider is used instead of Workers AI.
+If Groq fails or hits its free limit, each request falls back to Workers AI automatically. To use another OpenAI-compatible provider, change those three vars in `wrangler.toml` (not in the dashboard: `wrangler deploy` replaces dashboard plain-text vars; secrets are kept).
 
 ## Free-tier limits (checked Dec 2026)
+- **Groq:** limits are per model; `openai/gpt-oss-120b` is listed at about 1,000 requests and 200K tokens per day. Check yours at console.groq.com/settings/limits.
 - **Workers AI:** 10,000 neurons/day free, reset at 00:00 UTC. When it runs out, users see "Today's free AI usage limit has been reached." With this model, that's very roughly a few hundred short replies a day. Some newer models require the paid plan, which is why this one was chosen.
 - **Workers:** 100,000 requests/day, 10 ms CPU per request (waiting on the AI doesn't count). Static asset requests are free and unlimited.
 

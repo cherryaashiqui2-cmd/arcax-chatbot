@@ -68,6 +68,18 @@ button:disabled { opacity: .4; cursor: default; }
 .md > :first-child { margin-top: 0; } .md p { margin: 0 0 .75em; }
 .md ul, .md ol { padding-left: 1.4em; margin: 0 0 .75em; }
 .md a { color: var(--accent2); }
+.md h1, .md h2, .md h3 { line-height: 1.25; margin: 1.1em 0 .5em; }
+.md h1 { font-size: 1.6em; } .md h2 { font-size: 1.25em; } .md h3 { font-size: 1.08em; }
+.md strong { color: var(--text); font-weight: 700; }
+.md hr { border: 0; border-top: 1px solid var(--line); margin: 1em 0; }
+.studycard { margin: 0 0 1em; padding: 18px 20px; border-radius: 16px; color: #fff; border: 1px solid #22305a;
+  background: radial-gradient(120% 140% at 100% 0%, rgb(34 211 238 / .22), transparent 55%), linear-gradient(160deg, #10172e, #0b1022); }
+.sc-title { font-size: clamp(24px, 5vw, 32px); font-weight: 800; line-height: 1.1; letter-spacing: -.01em; }
+.sc-subject { margin-top: 6px; font-weight: 700; color: #4fd1ee; letter-spacing: .04em; }
+.sc-essence { margin-top: 10px; color: #dfe6ff; }
+.sc-tags { margin-top: 6px; font-size: 14px; color: #7fa6d9; }
+.fc-wrap { padding: 14px; overflow-x: auto; text-align: center; }
+.fc-wrap svg { max-width: 100%; height: auto; }
 .md code { font-family: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace; font-size: .88em; background: var(--panel2); padding: .15em .4em; border-radius: 6px; }
 .md table { border-collapse: collapse; display: block; overflow-x: auto; margin-bottom: .75em; }
 .md th, .md td { border: 1px solid var(--line); padding: 6px 10px; }

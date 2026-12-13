@@ -13,6 +13,7 @@
     "build:artifact": "tsc -b && vite build --base ./ --outDir dist-artifact && rm -f dist-artifact/_headers"
   },
   "dependencies": {
+    "mermaid": "^12.4.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",

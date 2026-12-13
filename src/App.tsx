@@ -4,10 +4,10 @@ import { newId, streamChat, titleFrom, usePersisted, type Conversation, type Mes
 
 const MAX_INPUT = 8000
 const SUGGESTIONS = [
-  'Explain quantum computing in simple terms',
-  'Help me write a professional email asking for a deadline extension',
-  'Brainstorm 10 names for a tech startup',
-  'Make a 7-day study plan for learning Python',
+  'Explain photosynthesis with a flowchart',
+  'How does the water cycle work?',
+  "Explain Newton's three laws of motion simply",
+  'Teach me how a computer runs a program',
 ]
 
 export default function App() {
@@ -153,8 +153,8 @@ export default function App() {
           {messages.length === 0 && !busy ? (
             <div className="empty">
               <div className="orb" aria-hidden />
-              <h2>How can I help you today?</h2>
-              <p className="muted">Ask anything: learning, writing, brainstorming, code or productivity.</p>
+              <h2>What do you want to learn today?</h2>
+              <p className="muted">Ask any topic and get a clear, structured explanation with a flowchart, recap and quiz.</p>
               <div className="suggestions">
                 {SUGGESTIONS.map(s => <button key={s} className="chip" onClick={() => send(s)}>{s}</button>)}
               </div>
@@ -191,7 +191,7 @@ export default function App() {
               value={input}
               onChange={e => setInput(e.target.value)}
               onKeyDown={onKey}
-              placeholder={lastError ? 'Retry above or send a new message…' : 'Message ARCAX AI…'}
+              placeholder={lastError ? 'Retry above or send a new message…' : 'Ask any topic to study…'}
               rows={1}
               maxLength={MAX_INPUT}
               aria-label="Message"
@@ -217,7 +217,7 @@ export default function App() {
             <div className="privacy">
               <h3>Privacy</h3>
               <p>Your conversations are saved only in this browser (localStorage). They are not stored on ARCAX servers and are not synced across devices.</p>
-              <p>To generate replies, your messages in the current chat are sent to the AI provider (Cloudflare Workers AI on the ARCAX website; Claude in the claude.ai preview). Don't share passwords or sensitive personal data.</p>
+              <p>To generate replies, your messages in the current chat are sent to an AI provider to generate replies (Groq, with Cloudflare Workers AI as backup, on the ARCAX website; Claude in the claude.ai preview). Don't share passwords or sensitive personal data.</p>
             </div>
             <div className="row">
               <button className="danger" onClick={() => setAsk({ text: 'Delete ALL conversations from this browser?', yes: () => { abortRef.current?.abort(); setConvs([]); setActiveId(null) } })}>Delete all conversations</button>

@@ -7,9 +7,11 @@ interface Env {
   AI_BASE_URL?: string
   AI_API_KEY?: string // secret: set with `wrangler secret put AI_API_KEY`, never commit
   AI_OPENAI_MODEL?: string
+  AI_REASONING_EFFORT?: string // e.g. "low" for reasoning models such as gpt-oss; sent only when set
 }
 
 const DEFAULT_MODEL = '@cf/google/gemma-4-26b-a4b-it'
+const MAX_TOKENS = 4096 // study answers with a flowchart run long
 
 const json = (status: number, error: string) =>
   new Response(JSON.stringify({ error }), { status, headers: { 'content-type': 'application/json' } })
@@ -39,25 +41,27 @@ async function chat(request: Request, env: Env): Promise<Response> {
   const messages = [{ role: 'system', content: SYSTEM_PROMPT }, ...v.messages]
 
   try {
-    let upstream: ReadableStream<Uint8Array>
+    let upstream: ReadableStream<Uint8Array> | null = null
     if (env.AI_BASE_URL && env.AI_API_KEY) {
       const res = await fetch(`${env.AI_BASE_URL.replace(/\/$/, '')}/chat/completions`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: `Bearer ${env.AI_API_KEY}` },
-        body: JSON.stringify({ model: env.AI_OPENAI_MODEL, messages, stream: true, max_tokens: 2048 }),
-      })
-      if (!res.ok || !res.body) {
-        console.error('provider error', res.status, (await res.text()).slice(0, 500))
-        return json(res.status === 429 ? 429 : 503, res.status === 429
-          ? 'The AI provider is rate-limiting requests. Please try again shortly.'
-          : 'The AI service is currently unavailable. Please try again later.')
-      }
-      upstream = res.body
-    } else if (env.AI) {
-      upstream = await env.AI.run(env.AI_MODEL || DEFAULT_MODEL, { messages, stream: true, max_tokens: 2048 }) as ReadableStream<Uint8Array>
-    } else {
-      return json(503, 'The AI service is not configured on the server yet.')
+        body: JSON.stringify({
+          model: env.AI_OPENAI_MODEL, messages, stream: true, max_tokens: MAX_TOKENS,
+          ...(env.AI_REASONING_EFFORT && { reasoning_effort: env.AI_REASONING_EFFORT }),
+        }),
+      }).catch(e => { console.error('provider fetch failed', String(e)); return null })
+      if (res?.ok && res.body) upstream = res.body
+      else if (res) console.error('provider error', res.status, (await res.text()).slice(0, 500))
+      // Provider down or over its free limit: fall back to Workers AI below when it is bound.
+      if (!upstream && !env.AI) return json(res?.status === 429 ? 429 : 503, res?.status === 429
+        ? 'The AI provider is rate-limiting requests. Please try again shortly.'
+        : 'The AI service is currently unavailable. Please try again later.')
     }
+    if (!upstream && env.AI) {
+      upstream = await env.AI.run(env.AI_MODEL || DEFAULT_MODEL, { messages, stream: true, max_tokens: MAX_TOKENS }) as ReadableStream<Uint8Array>
+    }
+    if (!upstream) return json(503, 'The AI service is not configured on the server yet.')
     return new Response(sseToText(upstream), {
       headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' },
     })
