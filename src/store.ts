@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { SYSTEM_PROMPT, validateMessages } from '../shared/chat-core'
+import { systemPrompt, validateMessages } from '../shared/chat-core'
 
 type Sample = (input: { role: string; content: string }[], opts: object) => Promise<{ text: string }>
 // Inside a claude.ai artifact the page can ask Claude directly; on the Cloudflare site window.claude is absent.
@@ -25,7 +25,7 @@ export const newId = () => crypto.randomUUID()
 export const titleFrom = (text: string) => text.replace(/\s+/g, ' ').trim().slice(0, 48) || 'New chat'
 
 /** Streams the assistant reply from /api/chat, calling onText with the full text so far. */
-export async function streamChat(messages: Message[], onText: (t: string) => void, signal: AbortSignal) {
+export async function streamChat(messages: Message[], onText: (t: string) => void, signal: AbortSignal, language = 'Auto') {
   const clean = messages.filter(m => !m.error).map(({ role, content }) => ({ role, content }))
   const sample = samplePromise && await samplePromise
   if (sample) {
@@ -33,7 +33,7 @@ export async function streamChat(messages: Message[], onText: (t: string) => voi
     if ('error' in v) throw new Error(v.error)
     const [first, ...rest] = v.messages
     try {
-      const r = await sample([{ role: 'user', content: `${SYSTEM_PROMPT}\n\n---\n\n${first.content}` }, ...rest],
+      const r = await sample([{ role: 'user', content: `${systemPrompt(language)}\n\n---\n\n${first.content}` }, ...rest],
         { onText: ({ text }: { text: string }) => onText(text), signal, cache: false })
       if (!r.text.trim()) throw { message: 'The AI returned an empty response. Please try again.' }
       return r.text
@@ -48,7 +48,7 @@ export async function streamChat(messages: Message[], onText: (t: string) => voi
   const res = await fetch('/api/chat', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ messages: clean }),
+    body: JSON.stringify({ messages: clean, language }),
     signal,
   })
   if (!res.ok || !res.body) {

@@ -1,4 +1,4 @@
-import { SYSTEM_PROMPT, rateLimited, sseToText, validateMessages } from '../shared/chat-core'
+import { rateLimited, systemPrompt, sseToText, validateMessages } from '../shared/chat-core'
 
 interface Env {
   AI?: { run(model: string, input: unknown): Promise<unknown> } // Workers AI binding (wrangler.toml)
@@ -38,7 +38,7 @@ async function chat(request: Request, env: Env): Promise<Response> {
   try { body = await request.json() } catch { return json(400, 'Invalid JSON') }
   const v = validateMessages(body)
   if ('error' in v) return json(400, v.error)
-  const messages = [{ role: 'system', content: SYSTEM_PROMPT }, ...v.messages]
+  const messages = [{ role: 'system', content: systemPrompt((body as { language?: unknown }).language) }, ...v.messages]
 
   try {
     let upstream: ReadableStream<Uint8Array> | null = null

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { CopyButton, Markdown } from './Markdown'
+import { LANGUAGES } from '../shared/chat-core'
+import { speak, speechSupported, stopSpeaking, voicesFor } from './speech'
 import { newId, streamChat, titleFrom, usePersisted, type Conversation, type Message, type Theme } from './store'
 
 const MAX_INPUT = 8000
@@ -13,6 +15,10 @@ const SUGGESTIONS = [
 export default function App() {
   const [convs, setConvs] = usePersisted<Conversation[]>('arcax.conversations', [])
   const [theme, setTheme] = usePersisted<Theme>('arcax.theme', 'system')
+  const [language, setLanguage] = usePersisted('arcax.language', 'Auto')
+  const [voiceName, setVoiceName] = usePersisted('arcax.voice', '')
+  const [speaking, setSpeaking] = useState<string | null>(null) // `${conversationId}:${messageIndex}`
+  const [voiceCount, setVoiceCount] = useState(0) // voices load asynchronously; re-render the Settings list when they arrive
   const [activeId, setActiveId] = useState<string | null>(() => convs[0]?.id ?? null)
   const [input, setInput] = useState('')
   const [stream, setStream] = useState<{ id: string; text: string } | null>(null)
@@ -26,6 +32,25 @@ export default function App() {
   const inputRef = useRef<HTMLTextAreaElement>(null)
 
   const active = convs.find(c => c.id === activeId) ?? null
+  const langCode = LANGUAGES.find(l => l.name === language)?.code ?? ''
+
+  useEffect(() => {
+    if (!speechSupported) return
+    const update = () => setVoiceCount(speechSynthesis.getVoices().length)
+    update()
+    speechSynthesis.addEventListener('voiceschanged', update)
+    return () => speechSynthesis.removeEventListener('voiceschanged', update)
+  }, [])
+
+  // Stop reading aloud when switching or leaving a conversation.
+  useEffect(() => () => { stopSpeaking(); setSpeaking(null) }, [activeId])
+
+  function toggleSpeak(key: string, text: string) {
+    if (speaking === key) { stopSpeaking(); setSpeaking(null); return }
+    setSpeaking(key)
+    // An earlier reading's cancel event can arrive late: only clear if this one is still the active reading.
+    speak(text, langCode, voiceName, () => setSpeaking(s => (s === key ? null : s)))
+  }
   const busy = stream !== null
 
   useEffect(() => {
@@ -54,7 +79,7 @@ export default function App() {
     let partial = ''
     let reply: Message
     try {
-      reply = { role: 'assistant', content: await streamChat(history, t => { partial = t; setStream({ id, text: t }) }, ctrl.signal) }
+      reply = { role: 'assistant', content: await streamChat(history, t => { partial = t; setStream({ id, text: t }) }, ctrl.signal, language) }
     } catch (e) {
       reply = ctrl.signal.aborted
         ? { role: 'assistant', content: partial || '_Stopped._' }
@@ -146,6 +171,9 @@ export default function App() {
         <header className="topbar">
           <button className="icon menu" aria-label="Open conversation history" onClick={() => setSidebarOpen(true)}>☰</button>
           <h1 className="title">{active?.title ?? 'New chat'}</h1>
+          <select className="lang" value={language} onChange={e => setLanguage(e.target.value)} aria-label="Reply language" title="Reply language">
+            {LANGUAGES.map(l => <option key={l.name} value={l.name}>{l.name === 'Auto' ? '🌐 Auto language' : l.name}</option>)}
+          </select>
           <button className="icon" aria-label="New chat" title="New chat" onClick={newChat}>＋</button>
         </header>
 
@@ -167,7 +195,12 @@ export default function App() {
                     <div className="bubble">
                       {m.error ? <p role="alert">⚠ {m.content}</p> : <Markdown text={m.content} />}
                       <div className="msg-actions">
-                        {m.error ? <button className="ghost small" onClick={retry} disabled={busy}>↻ Retry</button> : <CopyButton text={m.content} label="Copy response" />}
+                        {m.error ? <button className="ghost small" onClick={retry} disabled={busy}>↻ Retry</button> : <>
+                          <CopyButton text={m.content} label="Copy response" />
+                          {speechSupported && <button className="ghost small" onClick={() => toggleSpeak(`${active?.id}:${i}`, m.content)}>
+                            {speaking === `${active?.id}:${i}` ? '■ Stop' : '🔊 Listen'}
+                          </button>}
+                        </>}
                       </div>
                     </div>
                   )}
@@ -214,6 +247,14 @@ export default function App() {
                 <option value="system">System</option><option value="dark">Dark</option><option value="light">Light</option>
               </select>
             </label>
+            {speechSupported && (
+              <label className="row">Voice
+                <select value={voiceName} onChange={e => setVoiceName(e.target.value)} data-count={voiceCount}>
+                  <option value="">Auto (male voice if available)</option>
+                  {voicesFor(langCode).map(v => <option key={v.name} value={v.name}>{v.name} ({v.lang})</option>)}
+                </select>
+              </label>
+            )}
             <div className="privacy">
               <h3>Privacy</h3>
               <p>Your conversations are saved only in this browser (localStorage). They are not stored on ARCAX servers and are not synced across devices.</p>

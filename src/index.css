@@ -49,6 +49,8 @@ button:disabled { opacity: .4; cursor: default; }
 .topbar { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 85%, transparent); backdrop-filter: blur(10px); }
 .title { flex: 1; margin: 0; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .menu { display: none; }
+.lang { max-width: 46vw; font-size: 13.5px; padding: 6px 8px; }
+.modal select { max-width: 60vw; }
 .scroll { flex: 1; overflow-y: auto; scroll-behavior: smooth; }
 .thread { max-width: 820px; margin: 0 auto; padding: 24px 16px 8px; display: flex; flex-direction: column; gap: 18px; }
 

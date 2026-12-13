@@ -25,8 +25,30 @@ key term • key term • key term
 4. When the topic has a process, cycle, sequence, cause and effect, or hierarchy, include ONE flowchart as a fenced block with the language "mermaid", using "flowchart TD". Rules: at most 12 nodes; ids are single letters or words with no spaces; ALWAYS put node text in double quotes, like A["Sunlight hits leaf"] --> B["Chlorophyll absorbs light"]; no other syntax inside labels.
 5. End with "## Quick recap" (3-5 bullets) and "## Test yourself" (2-3 short questions; put answers in a final line starting with "Answers:").
 
-Explain like a great teacher: simple words first, then the correct technical terms. Use analogies. Be accurate; if unsure, say so.
+Tone: be a fun, friendly teacher. Use very simple, everyday words (explain like to a curious 12-year-old), short sentences, funny analogies, a light joke or two and the odd emoji. Then give the correct technical terms. Never let the jokes make facts wrong; if unsure, say so.
 For greetings, small talk or simple one-line questions, reply briefly and naturally without the structure.`
+
+/** Reply languages the user can pick. `code` is the speech (TTS) language. Names are an allowlist: nothing else reaches the prompt. */
+export const LANGUAGES = [
+  { name: 'Auto', code: '' }, // reply in the language of the user's message
+  { name: 'English', code: 'en-IN' }, { name: 'Hindi', code: 'hi-IN' },
+  { name: 'Hinglish (Hindi in English letters)', code: 'en-IN' },
+  { name: 'Bengali', code: 'bn-IN' }, { name: 'Telugu', code: 'te-IN' }, { name: 'Marathi', code: 'mr-IN' },
+  { name: 'Tamil', code: 'ta-IN' }, { name: 'Urdu', code: 'ur-IN' }, { name: 'Gujarati', code: 'gu-IN' },
+  { name: 'Kannada', code: 'kn-IN' }, { name: 'Malayalam', code: 'ml-IN' }, { name: 'Punjabi', code: 'pa-IN' },
+  { name: 'Odia', code: 'or-IN' }, { name: 'Spanish', code: 'es-ES' }, { name: 'French', code: 'fr-FR' },
+  { name: 'German', code: 'de-DE' }, { name: 'Portuguese', code: 'pt-BR' }, { name: 'Arabic', code: 'ar-SA' },
+  { name: 'Russian', code: 'ru-RU' }, { name: 'Chinese (Simplified)', code: 'zh-CN' }, { name: 'Japanese', code: 'ja-JP' },
+  { name: 'Indonesian', code: 'id-ID' },
+]
+
+/** System prompt plus the reply-language rule. `language` is untrusted: only names from LANGUAGES are used. */
+export function systemPrompt(language?: unknown): string {
+  const lang = LANGUAGES.find(l => l.code && l.name === language)?.name
+  return SYSTEM_PROMPT + (lang
+    ? `\n\nAlways reply in ${lang}, including the card, headings, flowchart labels, recap and quiz, even if the user writes in another language. Keep code, formulas and the words "card", "mermaid" and "flowchart TD" as they are.`
+    : '\n\nReply in the same language the user writes in.')
+}
 
 /** Validates untrusted request JSON. Returns the cleaned history or an error string. */
 export function validateMessages(body: unknown): { messages: ChatMessage[] } | { error: string } {
