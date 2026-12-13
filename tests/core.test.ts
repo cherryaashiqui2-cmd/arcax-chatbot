@@ -99,3 +99,17 @@ test('liveReader speaks each finished sentence once while streaming, deeper pitc
   assert.equal(r2.feed('Stopped. Not read.'), false)
   assert.equal(spoken.length, 3)
 })
+
+test('parseFlow draws simple mermaid charts without mermaid', async () => {
+  const { parseFlow } = await import('../src/sketchflow.ts')
+  const f = parseFlow('flowchart LR\n  Sun["Sunlight"] --> Plant["Plant (kitchen)"]\n  Water["Water"] --> Plant\n  CO2["CO2"] --> Plant')!
+  assert.equal(f.down, false)
+  assert.deepEqual(f.chains.map(c => c.map(n => n.label)), [['Sunlight', 'Plant (kitchen)'], ['Water', 'Plant (kitchen)'], ['CO2', 'Plant (kitchen)']])
+  const g = parseFlow('flowchart TD\n A["Sea"] -->|heat| B("Vapour") --> C{"Cloud"}\n C -- falls --> A\n Z["Lonely"]')!
+  assert.equal(g.down, true)
+  assert.deepEqual(g.chains.map(c => c.map(n => [n.label, n.via ?? ''])), [
+    [['Sea', ''], ['Vapour', 'heat'], ['Cloud', ''], ['Sea', 'falls']],
+    [['Lonely', '']],
+  ])
+  assert.equal(parseFlow('   '), null)
+})

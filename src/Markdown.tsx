@@ -1,6 +1,7 @@
 import { Fragment, memo, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { parseFlow } from './sketchflow'
 
 export function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
   const [copied, setCopied] = useState(false)
@@ -54,6 +55,29 @@ function BoardNote({ text, animate }: { text: string; animate: boolean }) {
 
 /** Renders a mermaid flowchart; shows the source instead while it is incomplete (streaming) or invalid.
  *  `sketch` draws it hand-drawn on a whiteboard; `animate` traces each stroke as if drawn live. */
+/** Hand-drawn boxes and arrows made without mermaid: shown while mermaid loads, and if it can't draw the chart. */
+function SketchFlow({ code, animate }: { code: string; animate: boolean }) {
+  const flow = parseFlow(code)
+  if (!flow) return <pre><code>{code}</code></pre>
+  let n = 0
+  const delay = () => (animate ? { animationDelay: `${Math.min(n++ * 200, 4000)}ms` } : undefined)
+  return (
+    <div className={`sflow ${flow.down ? 'down' : ''} ${animate ? 'animate' : ''}`} role="img"
+      aria-label={'Flowchart: ' + flow.chains.map(c => c.map(x => x.label).join(' to ')).join('; ')}>
+      {flow.chains.map((chain, i) => (
+        <div className="sf-chain" key={i}>
+          {chain.map((node, k) => (
+            <Fragment key={k}>
+              {k > 0 && <span className="sf-arrow" style={delay()}>{node.via && <small>{node.via}</small>}{flow.down ? '↓' : '→'}</span>}
+              <span className="sf-box" style={delay()}>{node.label}</span>
+            </Fragment>
+          ))}
+        </div>
+      ))}
+    </div>
+  )
+}
+
 function Flowchart({ code, sketch = false, animate = false }: { code: string; sketch?: boolean; animate?: boolean }) {
   const id = 'fc' + useId().replace(/[^\w]/g, '')
   const [svg, setSvg] = useState('')
@@ -91,7 +115,7 @@ function Flowchart({ code, sketch = false, animate = false }: { code: string; sk
   return svg
     // securityLevel 'strict' makes mermaid sanitize the SVG (DOMPurify) and disable click handlers.
     ? <div ref={ref} className="fc-wrap" role="img" aria-label="Flowchart" dangerouslySetInnerHTML={{ __html: svg }} />
-    : <pre><code>{code}</code></pre>
+    : <SketchFlow code={code} animate={animate} />
 }
 
 // react-markdown escapes raw HTML by default, so model output cannot inject markup.
