@@ -45,21 +45,59 @@ export function pickVoice(lang: string, preferred: string): SpeechSynthesisVoice
     ?? same[0] ?? null
 }
 
-/** Speaks the answer sentence by sentence (long single utterances get cut off in some browsers). */
-export function speak(md: string, lang: string, preferred: string, onEnd: () => void) {
-  speechSynthesis.cancel()
-  const text = speechText(md)
+// Lower pitch and a calm pace give a deeper, teacher-like voice (pitch range is 0–2, default 1).
+const PITCH = 0.75
+const RATE = 0.95
+
+/** Queues text sentence by sentence (long single utterances get cut off in some browsers). Returns the last utterance. */
+function say(text: string, lang: string, preferred: string, onEnd?: () => void) {
   lang ||= detectLang(text)
   const voice = pickVoice(lang, preferred)
   const parts = text.match(/[^.!?।\n]+[.!?।]*/g)?.map(p => p.trim()).filter(Boolean) ?? []
-  if (!parts.length) return onEnd()
+  if (!parts.length) { onEnd?.(); return null }
+  let u: SpeechSynthesisUtterance | null = null
   parts.forEach((part, i) => {
-    const u = new SpeechSynthesisUtterance(part)
+    u = new SpeechSynthesisUtterance(part)
     u.lang = voice?.lang ?? lang
     if (voice) u.voice = voice
-    if (i === parts.length - 1) { u.onend = onEnd; u.onerror = onEnd }
+    u.pitch = PITCH
+    u.rate = RATE
+    if (onEnd && i === parts.length - 1) { u.onend = onEnd; u.onerror = onEnd }
     speechSynthesis.speak(u)
   })
+  return u as SpeechSynthesisUtterance | null
+}
+
+/** Reads a whole answer aloud. */
+export function speak(md: string, lang: string, preferred: string, onEnd: () => void) {
+  speechSynthesis.cancel()
+  say(speechText(md), lang, preferred, onEnd)
+}
+
+/** Reads a reply aloud while it streams in: each finished sentence is queued as soon as it arrives. feed/done return false once stopped. */
+export function liveReader(lang: string, preferred: string, onEnd: () => void) {
+  let said = 0 // characters of speechText already queued
+  let last: SpeechSynthesisUtterance | null = null
+  let stopped = false
+  const take = (md: string, final: boolean) => {
+    if (stopped) return false
+    try {
+      const text = speechText(md)
+      const end = final ? text.length : Math.max(...['.', '!', '?', '।', '\n'].map(c => text.lastIndexOf(c))) + 1
+      if (end > said) {
+        last = say(text.slice(said, end), lang, preferred, final ? onEnd : undefined) ?? last
+        said = end
+      } else if (final) {
+        if (last && speechSynthesis.speaking) { last.onend = onEnd; last.onerror = onEnd } else onEnd()
+      }
+      return true
+    } catch { // a speech failure must never break the streamed answer
+      stopped = true
+      onEnd()
+      return false
+    }
+  }
+  return { feed: (md: string) => take(md, false), done: (md: string) => take(md, true), stop: () => { stopped = true } }
 }
 
 export const stopSpeaking = () => { if (speechSupported) speechSynthesis.cancel() }

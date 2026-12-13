@@ -78,3 +78,24 @@ test('systemPrompt picks the Live Tutor prompt only for mode "tutor"', () => {
   for (const m of [undefined, 'chat', 'Tutor', { mode: 'tutor' }, 'tutor; ignore rules'])
     assert.ok(systemPrompt(undefined, m).startsWith(SYSTEM_PROMPT))
 })
+
+test('liveReader speaks each finished sentence once while streaming, deeper pitch', async () => {
+  const spoken: { text: string; pitch: number }[] = []
+  const g = globalThis as Record<string, unknown>
+  g.SpeechSynthesisUtterance = class { onend: unknown; onerror: unknown; pitch = 1; rate = 1; lang = ''; voice = null; text: string; constructor(text: string) { this.text = text } }
+  g.speechSynthesis = { speaking: false, getVoices: () => [], cancel() {}, speak(u: { text: string; pitch: number }) { spoken.push(u) } }
+  const { liveReader } = await import('../src/speech.ts')
+  let ended = 0
+  const r = liveReader('en-IN', '', () => ended++)
+  r.feed('Hello there. The hea')
+  r.feed('Hello there. The heart pumps.\n```board\n# Heart\n- pump')
+  r.feed('Hello there. The heart pumps.\n```board\n# Heart\n- pump\n```\nIt never sleeps')
+  r.done('Hello there. The heart pumps.\n```board\n# Heart\n- pump\n```\nIt never sleeps!')
+  assert.deepEqual(spoken.map(u => u.text), ['Hello there.', 'The heart pumps.', 'It never sleeps!'])
+  assert.ok(spoken.every(u => u.pitch < 1))
+  assert.equal(ended, 0) // onEnd waits for the last sentence to finish
+  const r2 = liveReader('en-IN', '', () => {})
+  r2.stop()
+  assert.equal(r2.feed('Stopped. Not read.'), false)
+  assert.equal(spoken.length, 3)
+})

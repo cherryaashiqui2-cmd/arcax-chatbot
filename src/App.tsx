@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import { CopyButton, Markdown } from './Markdown'
 import { LANGUAGES } from '../shared/chat-core'
 import { ACCEPT, addFiles } from './attachments'
-import { speak, speechSupported, stopSpeaking, voicesFor } from './speech'
+import { liveReader, speak, speechSupported, stopSpeaking, voicesFor } from './speech'
 import { newId, streamChat, titleFrom, usePersisted, type Attachments, type Conversation, type Message, type Mode, type Theme } from './store'
 
 const MAX_INPUT = 8000
@@ -19,6 +19,7 @@ export default function App() {
   const [theme, setTheme] = usePersisted<Theme>('arcax.theme', 'system')
   const [language, setLanguage] = usePersisted('arcax.language', 'Auto')
   const [voiceName, setVoiceName] = usePersisted('arcax.voice', '')
+  const [tutorVoice, setTutorVoice] = usePersisted('arcax.tutorVoice', true) // Live Tutor reads aloud while it draws
   const [speaking, setSpeaking] = useState<string | null>(null) // `${conversationId}:${messageIndex}`
   const [voiceCount, setVoiceCount] = useState(0) // voices load asynchronously; re-render the Settings list when they arrive
   const [activeId, setActiveId] = useState<string | null>(() => convs[0]?.id ?? null)
@@ -34,6 +35,7 @@ export default function App() {
   // In-app confirm: window.confirm is blocked inside sandboxed frames (e.g. the claude.ai artifact preview).
   const [ask, setAsk] = useState<{ text: string; yes: () => void } | null>(null)
   const abortRef = useRef<AbortController | null>(null)
+  const readerRef = useRef<(ReturnType<typeof liveReader> & { id: string }) | null>(null) // the Live Tutor reply being read while it streams
   const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set()) // replies written during this visit draw themselves live; saved ones show at once
   const scrollRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
@@ -51,9 +53,13 @@ export default function App() {
   }, [])
 
   // Stop reading aloud when switching or leaving a conversation.
-  useEffect(() => () => { stopSpeaking(); setSpeaking(null) }, [activeId])
+  useEffect(() => () => {
+    if (readerRef.current?.id === activeId) readerRef.current.stop() // leaving the chat being read; a new chat's reader keeps going
+    stopSpeaking(); setSpeaking(null)
+  }, [activeId])
 
   function toggleSpeak(key: string, text: string) {
+    readerRef.current?.stop()
     if (speaking === key) { stopSpeaking(); setSpeaking(null); return }
     setSpeaking(key)
     // An earlier reading's cancel event can arrive late: only clear if this one is still the active reading.
@@ -85,15 +91,37 @@ export default function App() {
     abortRef.current = ctrl
     setFresh(f => new Set(f).add(`${id}:${history.length}`))
     setStream({ id, text: '' })
+    const convMode = convs.find(c => c.id === id)?.mode ?? mode
+    const key = `${id}:${history.length}`
+    const reader = convMode === 'tutor' && tutorVoice && speechSupported
+      ? { ...liveReader(langCode, voiceName, () => setSpeaking(s => (s === key ? null : s))), id }
+      : null
+    readerRef.current = reader
+    if (reader) {
+      stopSpeaking()
+      speechSynthesis.speak(new SpeechSynthesisUtterance('')) // unlocks speech on iOS: it must start inside the tap
+    }
     let partial = ''
     let reply: Message
     try {
-      reply = { role: 'assistant', content: await streamChat(history, t => { partial = t; setStream({ id, text: t }) }, ctrl.signal, language, convs.find(c => c.id === id)?.mode ?? mode) }
+      reply = {
+        role: 'assistant',
+        content: await streamChat(history, t => {
+          partial = t
+          setStream({ id, text: t })
+          if (reader?.feed(t)) setSpeaking(key)
+        }, ctrl.signal, language, convMode),
+      }
     } catch (e) {
       reply = ctrl.signal.aborted
         ? { role: 'assistant', content: partial || '_Stopped._' }
         : { role: 'assistant', content: e instanceof TypeError ? 'Network error: could not reach the server. Check your connection and try again.' : (e as Error).message, error: true }
     }
+    if (reader) {
+      if (ctrl.signal.aborted || reply.error) { stopSpeaking(); setSpeaking(s => (s === key ? null : s)) }
+      else reader.done(reply.content)
+    }
+    readerRef.current = null
     update(id, c => ({ ...c, messages: [...history, reply], updatedAt: Date.now() }))
     setStream(null)
     abortRef.current = null
@@ -315,6 +343,11 @@ export default function App() {
                   <option value="">Auto (male voice if available)</option>
                   {voicesFor(langCode).map(v => <option key={v.name} value={v.name}>{v.name} ({v.lang})</option>)}
                 </select>
+              </label>
+            )}
+            {speechSupported && (
+              <label className="row">Live Tutor reads aloud
+                <input type="checkbox" checked={tutorVoice} onChange={e => setTutorVoice(e.target.checked)} />
               </label>
             )}
             <div className="privacy">
