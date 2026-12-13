@@ -113,3 +113,18 @@ test('parseFlow draws simple mermaid charts without mermaid', async () => {
   ])
   assert.equal(parseFlow('   '), null)
 })
+
+test('account helpers: usernames, password hashing, conversation cleaning', async () => {
+  const a = await import('../worker/auth-core.ts')
+  assert.ok(a.USERNAME.test('cherry_01') && !a.USERNAME.test('ab') && !a.USERNAME.test('Bad Name') && !a.USERNAME.test('x'.repeat(21)))
+  assert.ok(a.validPassword('12345678') && !a.validPassword('1234567') && !a.validPassword(12345678))
+  const h = await a.hashPassword('secret-pass', 'salt1')
+  assert.equal(h, await a.hashPassword('secret-pass', 'salt1'))
+  assert.notEqual(h, await a.hashPassword('secret-pass', 'salt2'))
+  assert.ok(a.sameText(h, h) && !a.sameText(h, h.slice(1) + '0'))
+  const c = a.cleanConversation({ title: 'T', updatedAt: 5, mode: 'tutor', extra: 1,
+    messages: [{ role: 'user', content: 'hi', images: ['data:image/png;base64,AAA'], imageCount: 1, files: [{ name: 'n.txt', text: 'x' }] }, { role: 'assistant', content: 'yo' }] }, 'id1')!
+  assert.deepEqual(c, { id: 'id1', title: 'T', updatedAt: 5, mode: 'tutor', messages: [{ role: 'user', content: 'hi', imageCount: 1, files: [{ name: 'n.txt', text: 'x' }] }, { role: 'assistant', content: 'yo' }] })
+  assert.equal(a.cleanConversation({ title: 'T', messages: [{ role: 'system', content: 'x' }] }, 'id'), null)
+  assert.equal(a.cleanConversation({ messages: [] }, 'id'), null)
+})

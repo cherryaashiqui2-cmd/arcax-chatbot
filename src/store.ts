@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { systemPrompt, validateMessages } from '../shared/chat-core'
 
 type Sample = (input: { role: string; content: string }[], opts: object) => Promise<{ text: string }>
@@ -12,16 +12,72 @@ export type Mode = 'chat' | 'tutor'
 export interface Conversation { id: string; title: string; messages: Message[]; updatedAt: number; mode?: Mode }
 export type Theme = 'system' | 'dark' | 'light'
 
-// Conversations live only in this browser's localStorage; the server stores nothing.
+// Pictures are not saved (too big); imageCount keeps a placeholder.
+const noImages = (k: string, v: unknown) => (k === 'images' ? undefined : v)
+
+// Settings (and chats in the claude.ai preview, which has no server) live in this browser's localStorage.
 export function usePersisted<T>(key: string, initial: T) {
   const [value, setValue] = useState<T>(() => {
     try { const s = localStorage.getItem(key); return s ? JSON.parse(s) as T : initial } catch { return initial }
   })
   useEffect(() => {
-    // Pictures are not saved (they would fill localStorage's ~5 MB fast); imageCount keeps a placeholder.
-    try { localStorage.setItem(key, JSON.stringify(value, (k, v) => (k === 'images' ? undefined : v))) } catch { /* storage full or disabled: keep in memory */ }
+    try { localStorage.setItem(key, JSON.stringify(value, noImages)) } catch { /* storage full or disabled: keep in memory */ }
   }, [key, value])
   return [value, setValue] as const
+}
+
+/** Calls our API. A 401 means the login ended (logged out elsewhere, expired, account deleted): the app shows the login screen. */
+export async function api(path: string, init?: RequestInit) {
+  const res = await fetch(path, init)
+  if (res.status === 401 && path !== '/api/me' && path !== '/api/login') dispatchEvent(new Event('arcax-logged-out'))
+  return res
+}
+
+
+/**
+ * The user's chats. Logged in: loaded from their account and every change is saved back to it.
+ * No user (claude.ai preview only): kept in localStorage.
+ * `local` is chats saved on this device before accounts existed, offered for moving into the account.
+ */
+export function useConversations(user: string | null) {
+  const local = usePersisted<Conversation[]>('arcax.conversations', [])
+  const [convs, setConvs] = useState<Conversation[]>([])
+  const [loaded, setLoaded] = useState(!user)
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const saved = useRef(new Map<string, string>()) // id → JSON last stored on the server
+
+  useEffect(() => {
+    if (!user) return
+    let live = true
+    api('/api/conversations').then(r => r.ok ? r.json() : Promise.reject(new Error())).then((list: Conversation[]) => {
+      if (!live) return
+      saved.current = new Map(list.map(c => [c.id, JSON.stringify(c, noImages)]))
+      setConvs(list)
+      setLoaded(true)
+    }).catch(() => live && setSaveError('Could not load your chats. Check your connection and reload.'))
+    return () => { live = false }
+  }, [user])
+
+  // Save what changed since the last save; delete what was removed.
+  useEffect(() => {
+    if (!user || !loaded) return
+    const now = new Map(convs.map(c => [c.id, JSON.stringify(c, noImages)]))
+    const report = (r: Response) => r.ok ? setSaveError(null) : r.json().then(b => setSaveError(b.error ?? 'Could not save.'), () => setSaveError('Could not save.'))
+    const failed = () => setSaveError('Could not save your chat. Check your connection.')
+    for (const [id, json] of now) {
+      if (saved.current.get(id) === json) continue
+      saved.current.set(id, json)
+      api(`/api/conversations/${id}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: json }).then(report, failed)
+    }
+    for (const id of [...saved.current.keys()]) {
+      if (now.has(id)) continue
+      saved.current.delete(id)
+      api(`/api/conversations/${id}`, { method: 'DELETE' }).then(report, failed)
+    }
+  }, [convs, user, loaded])
+
+  return user ? { convs, setConvs, loaded, saveError, local: local[0], setLocal: local[1] }
+    : { convs: local[0], setConvs: local[1], loaded: true, saveError: null, local: [], setLocal: local[1] }
 }
 
 export const newId = () => crypto.randomUUID()
@@ -54,7 +110,7 @@ export async function streamChat(messages: Message[], onText: (t: string) => voi
         : message || 'The AI service is currently unavailable. Please try again later.')
     }
   }
-  const res = await fetch('/api/chat', {
+  const res = await api('/api/chat', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ messages: clean, language, mode }),

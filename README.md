@@ -7,7 +7,7 @@ A free AI chatbot by **ARCAX TECHNOLOGIES**. It runs entirely on Cloudflare's fr
 - **Study mode:** explanations come as a summary card, labelled paragraphs, numbered sections, a Mermaid flowchart (rendered as a diagram), a recap and a short quiz (see `SYSTEM_PROMPT` in `shared/chat-core.ts`).
 - **Attachments:** pictures are downscaled to 1024 px JPEG in the browser and answered by the Workers AI vision model (Gemma 4); PDF and text files are read to text in the browser (pdf.js) and sent with the question (max 15,000 characters). Pictures are not saved in history.
 - **AI:** Groq (`openai/gpt-oss-120b`) first once its key is set, with automatic fallback to the Cloudflare Workers AI binding (no API key). The default model is `@cf/google/gemma-4-26b-a4b-it`. Any OpenAI-compatible provider (Groq, OpenRouter, Gemini…) can be used instead through env vars.
-- **Storage:** conversations are kept **only in the user's browser** (localStorage). The server stores nothing.
+- **Accounts:** username + password login (no email). Each account is its own SQLite-backed Durable Object (`UserStore` in `worker/accounts.ts`) holding only that user's password hash, sessions and chats, so chats are private and follow the user to any device. Cloudflare creates it on deploy (see `wrangler.toml`); nothing to set up.
 
 ## Features
 Study mode, ✏️ Live Tutor (whiteboard with handwritten notes and hand-drawn diagrams that draw themselves live, plus a plain-text explanation), 22 reply languages, read-aloud (male voice where the device has one), photo and file attachments (pictures, PDF, text and code files).
@@ -16,10 +16,13 @@ New chat · multiple conversations · history sidebar · rename and delete · st
 
 ## Project layout
 ```
-worker/index.ts         POST /api/chat (the only backend; static files are served by Cloudflare)
+worker/index.ts         API: /api/signup, /api/login, /api/logout, /api/me, /api/conversations[/:id], /api/account, /api/chat
+worker/accounts.ts      UserStore Durable Object: one private database per account
+worker/auth-core.ts     password hashing, username rules, chat validation (unit-tested)
+src/Login.tsx           log in / create account screen
 shared/chat-core.ts     validation, SSE→text stream, rate limiter (pure; unit-tested)
 src/App.tsx             the whole UI
-src/store.ts            localStorage persistence + streaming client
+src/store.ts            account chat sync, settings in localStorage, streaming client
 src/Markdown.tsx        markdown renderer, copy buttons
 src/index.css           design system (dark/light), responsive layout
 public/_headers         security headers (CSP, frame denial, nosniff)
@@ -61,4 +64,6 @@ If Groq fails or hits its free limit, each request falls back to Workers AI auto
 - `/api/chat` accepts only POST and rejects cross-origin browser calls. Input is validated: roles, max 8,000 chars per message, a 24,000-char context budget, and 300 KB per request.
 - **Rate limit:** 15 requests/min per IP. This is *best-effort and per-isolate*. For hard limits, add Cloudflare's Rate Limiting binding or a WAF rule.
 - Model output is rendered as escaped Markdown (no raw HTML), and links open with `noopener`. A strict CSP is applied.
-- **Data:** chats live in the visitor's browser only. They are lost if browser data is cleared and are not synced between devices. Message text is sent to the AI provider (Cloudflare by default) to generate replies. No accounts, cookies or analytics.
+- **Accounts:** passwords are stored only as PBKDF2-SHA256 hashes (100,000 rounds, per-account salt). Sessions are random 256-bit tokens in an `HttpOnly; Secure; SameSite=Strict` cookie, stored server-side as SHA-256 hashes and valid 30 days. Five wrong passwords lock the account for 15 minutes. Login/sign-up: 10 tries/min per IP, 20 new accounts/hour per IP. Every API except login/sign-up requires a valid session, including `/api/chat`.
+- **Data:** each user's chats (text and attached file text; pictures are not saved) are stored in their own account storage on Cloudflare. Up to 300 chats per account, 1 MB each. Users can delete chats, all chats, or the whole account in Settings. No email, cookies other than the login session, or analytics. **No password reset**: there's no email to send it to. Message text is sent to the AI provider (Groq or Cloudflare) to generate replies.
+- Settings (theme, language, voice) are kept per account in the browser's localStorage.

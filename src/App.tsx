@@ -3,7 +3,7 @@ import { CopyButton, Markdown } from './Markdown'
 import { LANGUAGES } from '../shared/chat-core'
 import { ACCEPT, addFiles } from './attachments'
 import { liveReader, speak, speechSupported, stopSpeaking, voicesFor } from './speech'
-import { newId, streamChat, titleFrom, usePersisted, type Attachments, type Conversation, type Message, type Mode, type Theme } from './store'
+import { api, newId, streamChat, titleFrom, useConversations, usePersisted, type Attachments, type Conversation, type Message, type Mode, type Theme } from './store'
 
 const MAX_INPUT = 8000
 const SUGGESTIONS = [
@@ -14,12 +14,14 @@ const SUGGESTIONS = [
 ]
 const TUTOR_SUGGESTIONS = ['How does the heart pump blood?', 'Draw me the water cycle', 'Teach me fractions', 'How do plants make food?']
 
-export default function App() {
-  const [convs, setConvs] = usePersisted<Conversation[]>('arcax.conversations', [])
-  const [theme, setTheme] = usePersisted<Theme>('arcax.theme', 'system')
-  const [language, setLanguage] = usePersisted('arcax.language', 'Auto')
-  const [voiceName, setVoiceName] = usePersisted('arcax.voice', '')
-  const [tutorVoice, setTutorVoice] = usePersisted('arcax.tutorVoice', true) // Live Tutor reads aloud while it draws
+export default function App({ user, onLogout }: { user: string | null; onLogout: () => void }) {
+  const { convs, setConvs, loaded, saveError, local, setLocal } = useConversations(user)
+  // Each account keeps its own settings on this device (language, voice, theme).
+  const k = user ? `arcax.${user}.` : 'arcax.'
+  const [theme, setTheme] = usePersisted<Theme>(k + 'theme', 'system')
+  const [language, setLanguage] = usePersisted(k + 'language', 'Auto')
+  const [voiceName, setVoiceName] = usePersisted(k + 'voice', '')
+  const [tutorVoice, setTutorVoice] = usePersisted(k + 'tutorVoice', true) // Live Tutor reads aloud while it draws
   const [speaking, setSpeaking] = useState<string | null>(null) // `${conversationId}:${messageIndex}`
   const [voiceCount, setVoiceCount] = useState(0) // voices load asynchronously; re-render the Settings list when they arrive
   const [activeId, setActiveId] = useState<string | null>(() => convs[0]?.id ?? null)
@@ -33,7 +35,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [renaming, setRenaming] = useState<string | null>(null)
   // In-app confirm: window.confirm is blocked inside sandboxed frames (e.g. the claude.ai artifact preview).
-  const [ask, setAsk] = useState<{ text: string; yes: () => void } | null>(null)
+  const [ask, setAsk] = useState<{ text: string; yes: () => void; label?: string } | null>(null)
   const abortRef = useRef<AbortController | null>(null)
   const readerRef = useRef<(ReturnType<typeof liveReader> & { id: string }) | null>(null) // the Live Tutor reply being read while it streams
   const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set()) // replies written during this visit draw themselves live; saved ones show at once
@@ -51,6 +53,16 @@ export default function App() {
     speechSynthesis.addEventListener('voiceschanged', update)
     return () => speechSynthesis.removeEventListener('voiceschanged', update)
   }, [])
+
+  // Chats saved on this device before accounts existed: offer to move them into this account, once.
+  useEffect(() => {
+    if (!user || !loaded || !local.length) return
+    setAsk({
+      text: `Move the ${local.length} chat${local.length > 1 ? 's' : ''} saved on this device into the account "${user}"? (Cancel keeps them hidden on this device.)`,
+      label: 'Move to my account',
+      yes: () => { setConvs(cs => [...local.filter(l => !cs.some(c => c.id === l.id)), ...cs].sort((a, b) => b.updatedAt - a.updatedAt)); setLocal([]) },
+    })
+  }, [user, loaded]) // eslint-disable-line react-hooks/exhaustive-deps -- ask once per login
 
   // Stop reading aloud when switching or leaving a conversation.
   useEffect(() => () => {
@@ -155,6 +167,19 @@ export default function App() {
     void run(id, history)
   }
 
+  async function logout() {
+    abortRef.current?.abort(); stopSpeaking()
+    await api('/api/logout', { method: 'POST' }).catch(() => {})
+    onLogout()
+  }
+
+  async function deleteAccount() {
+    abortRef.current?.abort(); stopSpeaking()
+    const r = await api('/api/account', { method: 'DELETE' }).catch(() => null)
+    if (r?.ok) onLogout()
+    else setAsk({ text: 'Could not delete the account. Check your connection and try again.', label: 'OK', yes: () => {} })
+  }
+
   function retry() {
     if (!active || busy) return
     void run(active.id, active.messages.filter(m => !m.error))
@@ -214,6 +239,7 @@ export default function App() {
             </div>
           ))}
         </nav>
+        {user && <div className="me">👤 <b>{user}</b> <button className="ghost small" onClick={logout}>Log out</button></div>}
         <button className="ghost wide" onClick={() => setSettingsOpen(true)}>⚙ Settings</button>
       </aside>
       {sidebarOpen && <div className="scrim" onClick={() => setSidebarOpen(false)} />}
@@ -227,6 +253,7 @@ export default function App() {
           </select>
           <button className="icon" aria-label="New chat" title="New chat" onClick={() => newChat(mode)}>＋</button>
         </header>
+        {(saveError || !loaded) && <div className={`banner ${saveError ? 'bad' : ''}`} role="status">{saveError ?? 'Loading your chats…'}</div>}
 
         <div className="scroll" ref={scrollRef}>
           {messages.length === 0 && !busy ? (
@@ -352,11 +379,14 @@ export default function App() {
             )}
             <div className="privacy">
               <h3>Privacy</h3>
-              <p>Your conversations are saved only in this browser (localStorage). They are not stored on ARCAX servers and are not synced across devices.</p>
+              {user
+                ? <p>Your chats are saved in your own private account storage on ARCAX's server (Cloudflare), so you see them on any device after logging in. Nobody else can see them without your username and password. Pictures are not saved. Your password is stored only as a salted hash.</p>
+                : <p>In this preview your conversations are saved only in this browser (localStorage).</p>}
               <p>To generate replies, your messages in the current chat are sent to an AI provider to generate replies (Groq, with Cloudflare Workers AI as backup, on the ARCAX website; Claude in the claude.ai preview). Don't share passwords or sensitive personal data.</p>
             </div>
             <div className="row">
-              <button className="danger" onClick={() => setAsk({ text: 'Delete ALL conversations from this browser?', yes: () => { abortRef.current?.abort(); setConvs([]); setActiveId(null) } })}>Delete all conversations</button>
+              <button className="danger" onClick={() => setAsk({ text: 'Delete ALL your conversations? This cannot be undone.', yes: () => { abortRef.current?.abort(); setConvs([]); setActiveId(null) } })}>Delete all conversations</button>
+              {user && <button className="danger" onClick={() => setAsk({ text: `Delete the account "${user}" and all its chats forever?`, label: 'Delete account', yes: deleteAccount })}>Delete account</button>}
               <button className="primary" onClick={() => setSettingsOpen(false)}>Done</button>
             </div>
           </div>
@@ -369,7 +399,7 @@ export default function App() {
             <h2 id="ask-title">{ask.text}</h2>
             <div className="row">
               <button className="ghost" autoFocus onClick={() => setAsk(null)}>Cancel</button>
-              <button className="danger" onClick={() => { ask.yes(); setAsk(null) }}>Delete</button>
+              <button className="danger" onClick={() => { ask.yes(); setAsk(null) }}>{ask.label ?? 'Delete'}</button>
             </div>
           </div>
         </div>

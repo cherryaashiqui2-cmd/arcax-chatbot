@@ -180,3 +180,20 @@ select { background: var(--panel2); border: 1px solid var(--line); border-radius
 .sf-arrow { display: inline-flex; flex-direction: column; align-items: center; font-size: 1.4rem; line-height: 1; color: #c0392b; }
 .sf-arrow small { font-size: .8rem; color: #1c2b4a; }
 .sflow.animate .sf-box, .sflow.animate .sf-arrow { animation: ink .5s ease-out both; }
+
+/* Accounts */
+.login { min-height: 100dvh; display: grid; place-items: center; padding: 20px; }
+.login-card { width: min(380px, 100%); display: flex; flex-direction: column; gap: 12px; padding: 28px 24px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 20px; text-align: center; }
+.login-card h1 { margin: 4px 0 0; font-size: 1.6rem; }
+.login-card .sub { margin: 0 0 6px; color: var(--muted); }
+.login-card label { display: flex; flex-direction: column; gap: 6px; text-align: left; font-size: .9rem; color: var(--muted); }
+.login-card input { font: inherit; font-size: 1rem; padding: 11px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+.login-card button { padding: 11px; }
+.login-card .orb, .login > .orb { margin: 0 auto; }
+.login-error { margin: 0; color: var(--danger, #e5484d); font-size: .9rem; }
+.login-note { margin: 4px 0 0; font-size: .8rem; color: var(--muted); line-height: 1.45; }
+.me { display: flex; align-items: center; gap: 6px; padding: 8px 6px; font-size: .9rem; overflow: hidden; }
+.me b { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.banner { margin: 8px 16px 0; padding: 8px 12px; border-radius: 10px; font-size: .9rem; background: var(--panel); border: 1px solid var(--line); }
+.banner.bad { border-color: var(--danger, #e5484d); color: var(--danger, #e5484d); }

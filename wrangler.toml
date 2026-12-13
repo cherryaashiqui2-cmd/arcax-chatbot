@@ -21,3 +21,13 @@ AI_MODEL = "@cf/google/gemma-4-26b-a4b-it"
 AI_BASE_URL = "https://api.groq.com/openai/v1"
 AI_OPENAI_MODEL = "openai/gpt-oss-120b"
 AI_REASONING_EFFORT = "low"
+
+# User accounts: each account is its own Durable Object (private SQLite storage), created on first sign-up.
+# Free plan: SQLite-backed Durable Objects only. Cloudflare creates the class on deploy; nothing to set up.
+[[durable_objects.bindings]]
+name = "USERS"
+class_name = "UserStore"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["UserStore"]

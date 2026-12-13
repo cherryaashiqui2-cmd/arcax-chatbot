@@ -1,6 +1,11 @@
 import { rateLimited, systemPrompt, sseToText, validateMessages } from '../shared/chat-core'
+import type { UserStore } from './accounts'
+import { cleanConversation, MAX_CONVERSATION_BYTES, SESSION_DAYS, USERNAME, validPassword } from './auth-core'
+
+export { UserStore } from './accounts'
 
 interface Env {
+  USERS: DurableObjectNamespace<UserStore> // one private store per account (wrangler.toml)
   AI?: { run(model: string, input: unknown): Promise<unknown> } // Workers AI binding (wrangler.toml)
   AI_MODEL?: string // Workers AI model id
   // Optional OpenAI-compatible provider (Groq, OpenRouter, Gemini...). Used instead of Workers AI when both are set.
@@ -16,24 +21,82 @@ const MAX_TOKENS = 4096 // study answers with a flowchart run long
 const json = (status: number, error: string) =>
   new Response(JSON.stringify({ error }), { status, headers: { 'content-type': 'application/json' } })
 
+const ok = (data: unknown = { ok: true }, headers: HeadersInit = {}) =>
+  new Response(JSON.stringify(data), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers } })
+
+const COOKIE = 'arcax_session'
+const cookie = (value: string, maxAge: number) =>
+  `${COOKIE}=${value}; HttpOnly; Secure; SameSite=Strict; Path=/api; Max-Age=${maxAge}`
+
+/** The logged-in user from the session cookie ("username.secret"), or null. */
+async function currentUser(request: Request, env: Env) {
+  const raw = /(?:^|;\s*)arcax_session=([a-z0-9_]{3,20})\.([0-9a-f]{64})(?:;|$)/.exec(request.headers.get('cookie') ?? '')
+  if (!raw) return null
+  const [, username, secret] = raw
+  const store = env.USERS.get(env.USERS.idFromName(username))
+  return (await store.check(secret)) ? { username, secret, store } : null
+}
+
 // Static files in dist/ are served by Cloudflare directly; only /api/* reaches this Worker (see wrangler.toml).
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    if (new URL(request.url).pathname !== '/api/chat') return json(404, 'Not found')
-    if (request.method !== 'POST') return json(405, 'Method not allowed')
-    return chat(request, env)
+    const { pathname } = new URL(request.url)
+    const method = request.method
+    // Only our own site may change anything from a browser (the cookie is also SameSite=Strict).
+    const origin = request.headers.get('origin')
+    if (method !== 'GET' && origin && new URL(origin).host !== new URL(request.url).host) return json(403, 'Forbidden origin')
+    if (Number(request.headers.get('content-length') ?? 0) > 2_500_000) return json(413, 'Request too large')
+    const ip = request.headers.get('cf-connecting-ip') ?? 'local'
+
+    if ((pathname === '/api/login' || pathname === '/api/signup') && method === 'POST') {
+      if (rateLimited('auth:' + ip, 10)) return json(429, 'Too many tries. Please wait a minute.')
+      if (pathname === '/api/signup' && rateLimited('signup:' + ip, 20, 3_600_000)) return json(429, 'Too many new accounts from this network. Try again later.')
+      let body: { username?: unknown; password?: unknown }
+      try { body = await request.json() } catch { return json(400, 'Invalid JSON') }
+      const username = typeof body.username === 'string' ? body.username.trim().toLowerCase() : ''
+      if (!USERNAME.test(username)) return json(400, 'Username: 3-20 letters, numbers or _')
+      if (!validPassword(body.password)) return json(400, 'Password: at least 8 characters')
+      const store = env.USERS.get(env.USERS.idFromName(username))
+      const secret = pathname === '/api/signup' ? await store.signup(body.password) : await store.login(body.password)
+      if (secret === 'locked') return json(429, 'Too many wrong passwords. This account is locked for 15 minutes.')
+      if (!secret) return pathname === '/api/signup' ? json(409, 'That username is taken.') : json(401, 'Wrong username or password.')
+      return ok({ username }, { 'set-cookie': cookie(`${username}.${secret}`, SESSION_DAYS * 86400) })
+    }
+
+    const user = await currentUser(request, env)
+    if (pathname === '/api/me' && method === 'GET') return ok({ username: user?.username ?? null }) // 200 either way: "logged out" is not an error
+    if (!user) return json(401, 'Please log in.')
+
+    if (pathname === '/api/logout' && method === 'POST') {
+      await user.store.logout(user.secret)
+      return ok(undefined, { 'set-cookie': cookie('', 0) })
+    }
+    if (pathname === '/api/account' && method === 'DELETE') {
+      await user.store.deleteAccount()
+      return ok(undefined, { 'set-cookie': cookie('', 0) })
+    }
+    if (pathname === '/api/chat' && method === 'POST') return chat(request, env, ip)
+    if (pathname === '/api/conversations') {
+      if (method === 'GET') return new Response(await user.store.list(), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
+      if (method === 'DELETE') { await user.store.clear(); return ok() }
+    }
+    const conv = /^\/api\/conversations\/([\w-]{1,64})$/.exec(pathname)
+    if (conv && method === 'DELETE') { await user.store.remove(conv[1]); return ok() }
+    if (conv && method === 'PUT') {
+      const text = await request.text()
+      if (text.length > MAX_CONVERSATION_BYTES) return json(413, 'This chat is too long to save.')
+      let raw: unknown
+      try { raw = JSON.parse(text) } catch { return json(400, 'Invalid JSON') }
+      const clean = cleanConversation(raw, conv[1])
+      if (!clean) return json(400, 'Invalid conversation')
+      return (await user.store.put(clean)) ? ok() : json(409, 'Chat limit reached (300). Delete old chats to save new ones.')
+    }
+    return json(404, 'Not found')
   },
 }
 
-async function chat(request: Request, env: Env): Promise<Response> {
-  // Only our own site may call this endpoint from a browser.
-  const origin = request.headers.get('origin')
-  if (origin && new URL(origin).host !== new URL(request.url).host) return json(403, 'Forbidden origin')
-
-  const ip = request.headers.get('cf-connecting-ip') ?? 'local'
+async function chat(request: Request, env: Env, ip: string): Promise<Response> {
   if (rateLimited(ip)) return json(429, 'Too many requests. Please wait a minute and try again.')
-
-  if (Number(request.headers.get('content-length') ?? 0) > 2_500_000) return json(413, 'Request too large')
   let body: unknown
   try { body = await request.json() } catch { return json(400, 'Invalid JSON') }
   const v = validateMessages(body)

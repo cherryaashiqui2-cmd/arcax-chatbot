@@ -1,0 +1,52 @@
+// Account rules and helpers with no Cloudflare imports, so they can be unit-tested in Node.
+
+export const USERNAME = /^[a-z0-9_]{3,20}$/
+export const validPassword = (p: unknown): p is string => typeof p === 'string' && p.length >= 8 && p.length <= 128
+export const SESSION_DAYS = 30
+export const MAX_FAILS = 5 // wrong passwords in a row before the account locks for LOCK_MS
+export const LOCK_MS = 15 * 60_000
+export const MAX_CONVERSATIONS = 300
+export const MAX_CONVERSATION_BYTES = 1_000_000
+
+const hex = (b: ArrayBuffer | Uint8Array) => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('')
+export const random = (n: number) => hex(crypto.getRandomValues(new Uint8Array(n)))
+export const sha256 = async (s: string) => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))
+
+/** PBKDF2-SHA256, 100,000 rounds (the most Workers allow). */
+export async function hashPassword(password: string, salt: string) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits'])
+  return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: new TextEncoder().encode(salt), iterations: 100_000 }, key, 256))
+}
+
+/** Compares without stopping at the first different character, so timing does not leak the hash. */
+export function sameText(a: string, b: string) {
+  if (a.length !== b.length) return false
+  let d = 0
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i)
+  return d === 0
+}
+
+/** Keeps only the fields the app uses, with size limits; drops pictures. Returns null if malformed. */
+export function cleanConversation(raw: unknown, id: string) {
+  const c = raw as { title?: unknown; messages?: unknown; updatedAt?: unknown; mode?: unknown }
+  if (!c || typeof c.title !== 'string' || !Array.isArray(c.messages) || c.messages.length > 200) return null
+  const messages = []
+  for (const m of c.messages as { role?: unknown; content?: unknown; error?: unknown; imageCount?: unknown; files?: unknown }[]) {
+    if (!m || (m.role !== 'user' && m.role !== 'assistant') || typeof m.content !== 'string') return null
+    const files = Array.isArray(m.files)
+      ? (m.files as { name?: unknown; text?: unknown }[]).filter(f => typeof f?.name === 'string' && typeof f?.text === 'string').slice(0, 3)
+        .map(f => ({ name: (f.name as string).slice(0, 200), text: f.text as string }))
+      : undefined
+    messages.push({
+      role: m.role, content: m.content,
+      ...(m.error === true && { error: true }),
+      ...(typeof m.imageCount === 'number' && { imageCount: Math.min(Math.max(0, m.imageCount | 0), 10) }),
+      ...(files?.length && { files }),
+    })
+  }
+  return {
+    id, title: c.title.slice(0, 200), messages,
+    updatedAt: typeof c.updatedAt === 'number' ? c.updatedAt : Date.now(),
+    ...(c.mode === 'tutor' && { mode: 'tutor' as const }),
+  }
+}
