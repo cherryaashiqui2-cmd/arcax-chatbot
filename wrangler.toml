@@ -1,0 +1,15 @@
+# Cloudflare Pages project config (static site in dist/ + Pages Functions in functions/)
+name = "arcax-chatbot"
+pages_build_output_dir = "dist"
+compatibility_date = "2026-12-01"
+
+# Workers AI binding: free 10,000 neurons/day, no API key needed.
+[ai]
+binding = "AI"
+
+[vars]
+AI_MODEL = "@cf/google/gemma-4-26b-a4b-it"
+# Optional OpenAI-compatible provider instead of Workers AI (e.g. Groq / OpenRouter / Gemini):
+# AI_BASE_URL = "https://api.groq.com/openai/v1"
+# AI_OPENAI_MODEL = "llama-3.3-70b-versatile"
+# and the key as a secret (never here):  npx wrangler pages secret put AI_API_KEY

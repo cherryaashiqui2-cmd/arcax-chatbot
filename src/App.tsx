@@ -1,0 +1,228 @@
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { CopyButton, Markdown } from './Markdown'
+import { newId, streamChat, titleFrom, usePersisted, type Conversation, type Message, type Theme } from './store'
+
+const MAX_INPUT = 8000
+const SUGGESTIONS = [
+  'Explain quantum computing in simple terms',
+  'Help me write a professional email asking for a deadline extension',
+  'Brainstorm 10 names for a tech startup',
+  'Make a 7-day study plan for learning Python',
+]
+
+export default function App() {
+  const [convs, setConvs] = usePersisted<Conversation[]>('arcax.conversations', [])
+  const [theme, setTheme] = usePersisted<Theme>('arcax.theme', 'system')
+  const [activeId, setActiveId] = useState<string | null>(() => convs[0]?.id ?? null)
+  const [input, setInput] = useState('')
+  const [stream, setStream] = useState<{ id: string; text: string } | null>(null)
+  const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const abortRef = useRef<AbortController | null>(null)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
+
+  const active = convs.find(c => c.id === activeId) ?? null
+  const busy = stream !== null
+
+  useEffect(() => {
+    const dark = theme === 'dark' || (theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+  }, [theme])
+
+  // Follow the reply while it streams, unless the user scrolled up to read.
+  useEffect(() => {
+    const el = scrollRef.current
+    if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 160) el.scrollTop = el.scrollHeight
+  }, [stream?.text, active?.messages.length])
+
+  useEffect(() => {
+    const el = inputRef.current
+    if (el) { el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, 200) + 'px' }
+  }, [input])
+
+  const update = (id: string, fn: (c: Conversation) => Conversation) =>
+    setConvs(cs => cs.map(c => (c.id === id ? fn(c) : c)).sort((a, b) => b.updatedAt - a.updatedAt))
+
+  async function run(id: string, history: Message[]) {
+    const ctrl = new AbortController()
+    abortRef.current = ctrl
+    setStream({ id, text: '' })
+    let partial = ''
+    let reply: Message
+    try {
+      reply = { role: 'assistant', content: await streamChat(history, t => { partial = t; setStream({ id, text: t }) }, ctrl.signal) }
+    } catch (e) {
+      reply = ctrl.signal.aborted
+        ? { role: 'assistant', content: partial || '_Stopped._' }
+        : { role: 'assistant', content: e instanceof TypeError ? 'Network error: could not reach the server. Check your connection and try again.' : (e as Error).message, error: true }
+    }
+    update(id, c => ({ ...c, messages: [...history, reply], updatedAt: Date.now() }))
+    setStream(null)
+    abortRef.current = null
+  }
+
+  function send(text: string) {
+    text = text.trim()
+    if (!text || busy) return
+    const msg: Message = { role: 'user', content: text.slice(0, MAX_INPUT) }
+    let id = active?.id
+    if (!id) {
+      id = newId()
+      setConvs(cs => [{ id: id!, title: titleFrom(text), messages: [], updatedAt: Date.now() }, ...cs])
+      setActiveId(id)
+    }
+    const history = [...(active?.messages ?? []).filter(m => !m.error), msg]
+    update(id, c => ({ ...c, messages: history, updatedAt: Date.now() }))
+    setInput('')
+    void run(id, history)
+  }
+
+  function retry() {
+    if (!active || busy) return
+    void run(active.id, active.messages.filter(m => !m.error))
+  }
+
+  function newChat() {
+    abortRef.current?.abort()
+    setActiveId(null)
+    setSidebarOpen(false)
+    inputRef.current?.focus()
+  }
+
+  function remove(id: string) {
+    if (!confirm('Delete this conversation? This cannot be undone.')) return
+    if (stream?.id === id) abortRef.current?.abort()
+    setConvs(cs => cs.filter(c => c.id !== id))
+    if (activeId === id) setActiveId(null)
+  }
+
+  function onKey(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(input) }
+  }
+
+  const messages = active?.messages ?? []
+  const lastError = messages.at(-1)?.error
+
+  return (
+    <div className="app">
+      <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`} aria-label="Conversation history">
+        <div className="brand"><span className="logo" aria-hidden>◆</span> ARCAX <b>AI</b></div>
+        <button className="primary wide" onClick={newChat}>＋ New chat</button>
+        <nav className="history">
+          {convs.length === 0 && <p className="muted pad">No conversations yet.</p>}
+          {convs.map(c => (
+            <div key={c.id} className={`conv ${c.id === activeId ? 'active' : ''}`}>
+              {renaming === c.id ? (
+                <form className="rename" onSubmit={(e: FormEvent<HTMLFormElement>) => {
+                  e.preventDefault()
+                  const t = new FormData(e.currentTarget).get('title')?.toString().trim().slice(0, 80)
+                  if (t) update(c.id, x => ({ ...x, title: t }))
+                  setRenaming(null)
+                }}>
+                  <input name="title" defaultValue={c.title} autoFocus aria-label="Conversation title" onBlur={e => e.currentTarget.form?.requestSubmit()} onKeyDown={e => e.key === 'Escape' && setRenaming(null)} />
+                </form>
+              ) : (
+                <>
+                  <button className="conv-title" onClick={() => { setActiveId(c.id); setSidebarOpen(false) }} title={c.title}>{c.title}</button>
+                  <span className="conv-actions">
+                    <button className="icon" aria-label={`Rename ${c.title}`} title="Rename" onClick={() => setRenaming(c.id)}>✎</button>
+                    <button className="icon" aria-label={`Delete ${c.title}`} title="Delete" onClick={() => remove(c.id)}>🗑</button>
+                  </span>
+                </>
+              )}
+            </div>
+          ))}
+        </nav>
+        <button className="ghost wide" onClick={() => setSettingsOpen(true)}>⚙ Settings</button>
+      </aside>
+      {sidebarOpen && <div className="scrim" onClick={() => setSidebarOpen(false)} />}
+
+      <main className="main">
+        <header className="topbar">
+          <button className="icon menu" aria-label="Open conversation history" onClick={() => setSidebarOpen(true)}>☰</button>
+          <h1 className="title">{active?.title ?? 'New chat'}</h1>
+          <button className="icon" aria-label="New chat" title="New chat" onClick={newChat}>＋</button>
+        </header>
+
+        <div className="scroll" ref={scrollRef}>
+          {messages.length === 0 && !busy ? (
+            <div className="empty">
+              <div className="orb" aria-hidden />
+              <h2>How can I help you today?</h2>
+              <p className="muted">Ask anything: learning, writing, brainstorming, code or productivity.</p>
+              <div className="suggestions">
+                {SUGGESTIONS.map(s => <button key={s} className="chip" onClick={() => send(s)}>{s}</button>)}
+              </div>
+            </div>
+          ) : (
+            <div className="thread" aria-live="polite">
+              {messages.map((m, i) => (
+                <div key={i} className={`msg ${m.role} ${m.error ? 'error' : ''}`}>
+                  {m.role === 'user' ? <div className="bubble">{m.content}</div> : (
+                    <div className="bubble">
+                      {m.error ? <p role="alert">⚠ {m.content}</p> : <Markdown text={m.content} />}
+                      <div className="msg-actions">
+                        {m.error ? <button className="ghost small" onClick={retry} disabled={busy}>↻ Retry</button> : <CopyButton text={m.content} label="Copy response" />}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ))}
+              {busy && stream.id === active?.id && (
+                <div className="msg assistant">
+                  <div className="bubble">
+                    {stream.text ? <Markdown text={stream.text} /> : <div className="typing" aria-label="ARCAX AI is thinking"><i /><i /><i /></div>}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        <form className="composer" onSubmit={e => { e.preventDefault(); send(input) }}>
+          <div className="inputwrap">
+            <textarea
+              ref={inputRef}
+              value={input}
+              onChange={e => setInput(e.target.value)}
+              onKeyDown={onKey}
+              placeholder={lastError ? 'Retry above or send a new message…' : 'Message ARCAX AI…'}
+              rows={1}
+              maxLength={MAX_INPUT}
+              aria-label="Message"
+              autoFocus
+            />
+            {busy
+              ? <button type="button" className="send stop" aria-label="Stop generating" onClick={() => abortRef.current?.abort()}>■</button>
+              : <button type="submit" className="send" aria-label="Send message" disabled={!input.trim()}>➤</button>}
+          </div>
+          <p className="hint">Enter to send · Shift+Enter for a new line · AI can make mistakes, so check important information.</p>
+        </form>
+      </main>
+
+      {settingsOpen && (
+        <div className="modal-bg" onClick={() => setSettingsOpen(false)}>
+          <div className="modal" role="dialog" aria-modal="true" aria-labelledby="settings-title" onClick={e => e.stopPropagation()}>
+            <h2 id="settings-title">Settings</h2>
+            <label className="row">Theme
+              <select value={theme} onChange={e => setTheme(e.target.value as Theme)}>
+                <option value="system">System</option><option value="dark">Dark</option><option value="light">Light</option>
+              </select>
+            </label>
+            <div className="privacy">
+              <h3>Privacy</h3>
+              <p>Your conversations are saved only in this browser (localStorage). They are not stored on ARCAX servers and are not synced across devices.</p>
+              <p>To generate replies, your messages in the current chat are sent to the AI provider (Cloudflare Workers AI by default). Don't share passwords or sensitive personal data.</p>
+            </div>
+            <div className="row">
+              <button className="danger" onClick={() => { if (confirm('Delete ALL conversations from this browser?')) { abortRef.current?.abort(); setConvs([]); setActiveId(null) } }}>Delete all conversations</button>
+              <button className="primary" onClick={() => setSettingsOpen(false)}>Done</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
