@@ -5,11 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && tsc -p functions && vite build",
-    "preview": "npm run build && wrangler pages dev",
+    "build": "tsc -b && tsc -p worker && vite build",
+    "preview": "npm run build && wrangler dev",
     "test": "node --test tests/*.test.ts",
     "lint": "oxlint",
-    "deploy": "npm run build && wrangler pages deploy",
+    "deploy": "npm run build && wrangler deploy",
     "build:artifact": "tsc -b && vite build --base ./ --outDir dist-artifact && rm -f dist-artifact/_headers"
   },
   "dependencies": {

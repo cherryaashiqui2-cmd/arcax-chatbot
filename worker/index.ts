@@ -1,11 +1,11 @@
-import { SYSTEM_PROMPT, rateLimited, sseToText, validateMessages } from '../../shared/chat-core'
+import { SYSTEM_PROMPT, rateLimited, sseToText, validateMessages } from '../shared/chat-core'
 
 interface Env {
   AI?: { run(model: string, input: unknown): Promise<unknown> } // Workers AI binding (wrangler.toml)
   AI_MODEL?: string // Workers AI model id
   // Optional OpenAI-compatible provider (Groq, OpenRouter, Gemini...). Used instead of Workers AI when both are set.
   AI_BASE_URL?: string
-  AI_API_KEY?: string // secret: set with `wrangler pages secret put AI_API_KEY`, never commit
+  AI_API_KEY?: string // secret: set with `wrangler secret put AI_API_KEY`, never commit
   AI_OPENAI_MODEL?: string
 }
 
@@ -14,7 +14,16 @@ const DEFAULT_MODEL = '@cf/google/gemma-4-26b-a4b-it'
 const json = (status: number, error: string) =>
   new Response(JSON.stringify({ error }), { status, headers: { 'content-type': 'application/json' } })
 
-export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
+// Static files in dist/ are served by Cloudflare directly; only /api/* reaches this Worker (see wrangler.toml).
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    if (new URL(request.url).pathname !== '/api/chat') return json(404, 'Not found')
+    if (request.method !== 'POST') return json(405, 'Method not allowed')
+    return chat(request, env)
+  },
+}
+
+async function chat(request: Request, env: Env): Promise<Response> {
   // Only our own site may call this endpoint from a browser.
   const origin = request.headers.get('origin')
   if (origin && new URL(origin).host !== new URL(request.url).host) return json(403, 'Forbidden origin')
@@ -60,5 +69,3 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     return json(503, 'The AI service is currently unavailable. Please try again later.')
   }
 }
-
-export const onRequest: PagesFunction<Env> = () => json(405, 'Method not allowed')
