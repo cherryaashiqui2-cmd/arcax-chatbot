@@ -32,7 +32,8 @@ function load() {
       post({ type: 'progress', percent: Math.floor((100 * l) / t) })
     },
   })
-  tts.then(() => post({ type: 'ready' }), e => { tts = null; post({ type: 'failed', error: String(e) }) })
+  // the first sentence is much slower (warm-up): make one silently before saying "ready"
+  tts.then(t => t.generate('Hi there.', { voice: 'af_heart' })).then(() => post({ type: 'ready' }), e => { tts = null; post({ type: 'failed', error: String(e) }) })
 }
 
 async function work() {

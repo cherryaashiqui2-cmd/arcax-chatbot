@@ -1,6 +1,11 @@
-import { audioRunning, cancelSynth, loadNeural, neural, play, synth, unlockAudio } from './neural.ts'
+import { audioRunning, cancelSynth, loadNeural, markSlow, neural, play, synth, unlockAudio } from './neural.ts'
 // Read-aloud with the browser's free built-in voices (Web Speech API). No server, no cost.
 export const speechSupported = typeof globalThis.speechSynthesis !== 'undefined'
+// iPhone/Safari only speak after an utterance started inside a tap: do that on the first tap or key press.
+if (speechSupported && typeof document !== 'undefined') {
+  const unlock = () => { speechSynthesis.speak(new SpeechSynthesisUtterance('')); document.removeEventListener('pointerdown', unlock, true); document.removeEventListener('keydown', unlock, true) }
+  document.addEventListener('pointerdown', unlock, true); document.addEventListener('keydown', unlock, true)
+}
 
 // Voices carry no gender field, so match well-known voice names. shortcut: name lists miss some devices'
 // voices (e.g. Android's coded names); users can pick any voice in Settings.
@@ -86,6 +91,8 @@ const emit = (s: string | null) => listeners.forEach(l => l(s))
 
 // A high pitch and a calm pace give the robot its sweet child voice (pitch range is 0–2, default 1); headroom is left for emotions.
 const BASE = { pitch: 1.6, rate: 0.94 }
+const NATURAL_WAIT = 4000 // ms of silence allowed while a natural sentence is still being made
+let misses = 0 // natural sentences in a row that came too late
 const NEURAL_PITCH = 1.15 // same lift as the approved sample MP3
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x))
 
@@ -104,8 +111,18 @@ function next() {
     setTimeout(() => finished(item), 6000 + item.text.length * 150) // some browsers never fire onend: don't stall the queue
   }
   if (!item.audio) return device()
+  // never wait long in silence: if the natural voice isn't ready in time, the device voice says this sentence
+  let late = false
+  const deadline = setTimeout(() => {
+    if (current !== item) return
+    late = true
+    if (++misses >= 2) markSlow() // too slow on this device: stop using it this visit
+    device()
+  }, NATURAL_WAIT)
   item.audio.then(async b => {
-    if (current !== item) return // cancelled meanwhile
+    clearTimeout(deadline)
+    if (late || current !== item) return // cancelled meanwhile, or already spoken by the device voice
+    misses = 0
     if (!b || !(await audioRunning())) return current === item && device() // sound blocked: speak with the device voice
     if (current !== item) return
     emit(item.text)

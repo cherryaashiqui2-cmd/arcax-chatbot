@@ -1,7 +1,7 @@
 // The natural "XPLNR" voice: Kokoro (af_heart) generated on the device in a worker, then lifted in pitch to sound like a child.
 import type { FromWorker, ToWorker } from './tts.worker'
 
-export type NeuralStatus = { state: 'off' | 'loading' | 'ready' | 'failed'; percent: number }
+export type NeuralStatus = { state: 'off' | 'loading' | 'ready' | 'failed' | 'slow'; percent: number }
 export const neural: NeuralStatus = { state: 'off', percent: 0 }
 const watchers = new Set<(s: NeuralStatus) => void>()
 export function onNeural(cb: (s: NeuralStatus) => void) { watchers.add(cb); return () => { watchers.delete(cb) } }
@@ -47,6 +47,9 @@ export function unlockAudio() {
 // Any tap or key press counts, so sound also works when a message is sent by voice typing (not a tap).
 if (neuralSupported && typeof document !== 'undefined')
   for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, unlockAudio, { capture: true, passive: true })
+
+/** This device makes sentences too slowly to talk in time: use the device voice for the rest of the visit. */
+export function markSlow() { if (neural.state === 'ready') { update({ state: 'slow' }); cancelSynth() } }
 
 /** True once the browser lets the page play sound (waits briefly for a pending resume). */
 export async function audioRunning(): Promise<boolean> {

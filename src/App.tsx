@@ -547,7 +547,7 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
               {naturalVoice && <p className="muted small" role="status">{neuralSupported ? {
                 off: 'Downloads about 90 MB the first time it speaks, then works from your device. Your text never leaves your device for this.',
                 loading: `Getting my voice ready… ${voiceStatus.percent}% (one-time download). Using the device voice meanwhile.`,
-                ready: '✓ Natural voice ready.', failed: "Couldn't load the natural voice on this device, so the device voice is used.",
+                ready: '✓ Natural voice ready.', slow: 'This device makes the natural voice too slowly, so the device voice is used to keep talking without pauses.', failed: "Couldn't load the natural voice on this device, so the device voice is used.",
               }[voiceStatus.state] : 'This browser can’t run the natural voice, so the device voice is used.'}</p>}
               <label className="row">Expressive (emotions)
                 <input type="checkbox" checked={expressive} onChange={e => setExpressive(e.target.checked)} />
