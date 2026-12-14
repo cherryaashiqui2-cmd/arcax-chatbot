@@ -210,3 +210,11 @@ test('3D World voice: emotion cues become sounds, pauses and tone, never read ou
   assert.ok(systemPrompt(undefined, 'world').startsWith(WORLD_PROMPT) && /P\. Uday Charan/.test(systemPrompt(undefined, 'world')))
   assert.ok(!/"scene"/.test(systemPrompt(undefined, 'tutor'))) // Live Tutor is back on the board
 })
+
+test('3D World guesses the destination when the AI forgets its scene block', async () => {
+  const { guessScene } = await import('../src/scene.ts')
+  assert.deepEqual(guessScene('Take me to Egypt'), { env: 'ancient', travel: 'place', to: 'Egypt', label: 'Egypt' })
+  assert.equal(guessScene('Show me the Moon')?.env, 'space')
+  assert.equal(guessScene('How does the heart pump blood?')?.env, 'body')
+  assert.equal(guessScene('what is 2 + 2'), null)
+})

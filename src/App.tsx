@@ -5,7 +5,7 @@ import type { Profile } from '../shared/profile'
 import { RecoveryCode } from './Login'
 import { Home, ProfileCard, ProfileForm, ProgressPage, ToolForm, ToolGrid } from './Pages'
 import Robot, { type RobotState } from './Robot'
-import { lastScene, type Scene } from './scene'
+import { guessScene, lastScene, type Scene } from './scene'
 
 const World = lazy(() => import('./World')) // three.js world: loads only in the Live Tutor
 import { isStudent, TOOLS, type Tool } from './tools'
@@ -186,11 +186,19 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
     }
     let partial = ''
     let reply: Message
+    // 3D World: if the AI starts talking without its scene block, travel to where the student asked to go
+    let guessed: Scene | null | undefined = convMode === 'world' ? undefined : null
+    const question = history.at(-1)?.content ?? ''
     try {
       reply = {
         role: 'assistant',
         content: await streamChat(history, t => {
           partial = t
+          if (guessed === undefined && t.trimStart().length > 12) {
+            const g = t.trimStart().startsWith('```') ? null : guessScene(question)
+            guessed = g && g.env !== lastScene(history.map(m => m.content))?.env ? g : null // no trip to where we already are
+            if (guessed) window.dispatchEvent(new CustomEvent('xplnr-scene', { detail: guessed }))
+          }
           setStream({ id, text: t })
           if (reader?.feed(t)) setSpeaking(key)
         }, ctrl.signal, language, convMode),
@@ -200,6 +208,9 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
         ? { role: 'assistant', content: partial || '_Stopped._' }
         : { role: 'assistant', content: e instanceof TypeError ? 'Network error: could not reach the server. Check your connection and try again.' : (e as Error).message, error: true }
     }
+    const guess = guessed as Scene | null | undefined // set inside the stream callback (TypeScript can't see that)
+    if (guess && !reply.error) // saved with the reply, so reopening the chat restores the world
+      reply.content = '```scene\n' + JSON.stringify({ env: guess.env, travel: guess.travel, to: guess.to, label: guess.label, guessed: true }) + '\n```\n\n' + reply.content
     if (reader) {
       if (ctrl.signal.aborted || reply.error) { stopSpeaking(); setSpeaking(s => (s === key ? null : s)) }
       else reader.done(reply.content)

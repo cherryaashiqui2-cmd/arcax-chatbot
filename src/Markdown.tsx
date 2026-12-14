@@ -125,7 +125,8 @@ function Flowchart({ code, sketch = false, animate = false }: { code: string; sk
 /** Where the lesson happens; a fresh reply starts the trip there (App listens for "xplnr-scene"). */
 function SceneChip({ src, animate }: { src: string; animate: boolean }) {
   const scene = parseScene(src)
-  useEffect(() => { if (scene && animate) window.dispatchEvent(new CustomEvent('xplnr-scene', { detail: scene })) }, [src, animate]) // eslint-disable-line react-hooks/exhaustive-deps
+  // a block the app added when saving (guessed trip, already travelled) must not start the trip again
+  useEffect(() => { if (scene && animate && !src.includes('"guessed"')) window.dispatchEvent(new CustomEvent('xplnr-scene', { detail: scene })) }, [src, animate]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!scene) return null
   const label = scene.label.replace(/(^|\s)-(\d{1,5})\b/, '$1$2 BC') // -2560 → 2560 BC
   const text = scene.travel === 'time' ? `🕰️ Time machine → ${label}` : scene.travel === 'place' ? `✈️ Travel machine → ${label}` : `🌍 ${label || scene.env}`
