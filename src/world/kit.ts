@@ -23,6 +23,8 @@ export const fbm = (x: number, z: number, oct = 4, y = 0.37) => {
   for (let i = 0; i < oct; i++) { s += noise(x * f, y + i * 7.1, z * f) * a; a *= 0.5; f *= 2.03 }
   return s
 }
+/** HSL in sRGB terms (three's setHSL defaults to linear, which washes colours out). */
+export const hsl = (h: number, s: number, l: number) => new THREE.Color().setHSL(h, s, l, THREE.SRGBColorSpace)
 export const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
 /** 0 near the cast and camera (keeps the stage flat and clear), 1 further out. */
 export const away = (x: number, z: number, r0 = 7, r1 = 22) =>
@@ -149,7 +151,7 @@ export function pineGeo(r: () => number, h = 1) {
   const parts = [paint(at(new THREE.CylinderGeometry(0.08, 0.14, 1.2, 6), 0, 0.6, 0), '#4a3324', 0.1, r)]
   for (let i = 0; i < 4; i++) {
     const cone = lumpy(new THREE.ConeGeometry(1.25 - i * 0.24, 1.7 - i * 0.2, 20, 5), 0.14, 2, i)
-    parts.push(paint(at(cone, 0, 1.4 + i * 0.85, 0), new THREE.Color().setHSL(0.3 + r() * 0.05, 0.5, 0.1 + r() * 0.05), 0.15, r))
+    parts.push(paint(at(cone, 0, 1.4 + i * 0.85, 0), hsl(0.3 + r() * 0.05, 0.5, 0.1 + r() * 0.05), 0.15, r))
   }
   return merge(parts).scale(h, h, h)
 }
@@ -157,7 +159,7 @@ export function leafyGeo(r: () => number, h = 1, hue = 0.25) {
   const parts = [paint(at(lumpy(new THREE.CylinderGeometry(0.1, 0.2, 2.2, 7, 3), 0.06, 2), 0, 1.1, 0), '#5a4030', 0.1, r)]
   for (let i = 0; i < 5; i++) {
     const s = 0.9 + r() * 0.6, blob = lumpy(new THREE.IcosahedronGeometry(s, 7), 0.32, 1.3, i * 3)
-    parts.push(paint(at(blob, (r() - 0.5) * 1.4, 2.6 + r() * 1.3, (r() - 0.5) * 1.4), new THREE.Color().setHSL(hue + r() * 0.06, 0.55, 0.13 + r() * 0.07), 0.18, r))
+    parts.push(paint(at(blob, (r() - 0.5) * 1.4, 2.6 + r() * 1.3, (r() - 0.5) * 1.4), hsl(hue + r() * 0.06, 0.55, 0.13 + r() * 0.07), 0.18, r))
   }
   return merge(parts).scale(h, h, h)
 }
@@ -170,7 +172,7 @@ export function palmGeo(r: () => number, h = 1) {
     const leaf = new THREE.PlaneGeometry(0.55, 2.6, 1, 6), p = leaf.attributes.position
     for (let j = 0; j < p.count; j++) { const y = p.getY(j) + 1.3; p.setXYZ(j, p.getX(j) * (1 - y / 3), y, -0.18 * y * y) }
     leaf.computeVertexNormals()
-    parts.push(paint(at(leaf, top.x, top.y, top.z, 1.1, i * 0.785 + r() * 0.3), new THREE.Color().setHSL(0.27 + r() * 0.05, 0.5, 0.22), 0.15, r))
+    parts.push(paint(at(leaf, top.x, top.y, top.z, 1.1, i * 0.785 + r() * 0.3), hsl(0.27 + r() * 0.05, 0.5, 0.22), 0.15, r))
   }
   return merge(parts).scale(h, h, h)
 }
@@ -187,7 +189,7 @@ export function rockGeo(seed: number, s = 1, color = '#8a8178') {
   return paint(lumpy(new THREE.IcosahedronGeometry(1, 6), 0.35, 1.1, seed).scale(s, s * 0.7, s), color, 0.1)
 }
 export const bushGeo = (r: () => number, s = 1) => merge([0, 1, 2].map(i =>
-  paint(at(lumpy(new THREE.IcosahedronGeometry(0.5 + r() * 0.3, 5), 0.15, 2, i), (r() - 0.5) * 0.8, 0.35, (r() - 0.5) * 0.8), new THREE.Color().setHSL(0.27 + r() * 0.05, 0.5, 0.13), 0.2, r))).scale(s, s, s)
+  paint(at(lumpy(new THREE.IcosahedronGeometry(0.5 + r() * 0.3, 5), 0.15, 2, i), (r() - 0.5) * 0.8, 0.35, (r() - 0.5) * 0.8), hsl(0.27 + r() * 0.05, 0.5, 0.13), 0.2, r))).scale(s, s, s)
 
 /** Places `geo` copies via instancing. Each item: [x, y, z, scale, rotY]. */
 export function instances(geo: THREE.BufferGeometry, mat: THREE.Material, items: number[][], shadow = false) {

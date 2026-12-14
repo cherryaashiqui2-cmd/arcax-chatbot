@@ -2,7 +2,7 @@
 import {
   THREE, CAST, EYE, rng, fbm, noise, smooth, away, canvasTex, grainTex, blocksTex, plankTex, facadeTex, glowTex, puffTex, planetTex,
   paint, lumpy, at, merge, vcMat, pineGeo, leafyGeo, palmGeo, cactusGeo, rockGeo, bushGeo, instances, scatter, terrain, buildings,
-  sky, sunLight, place, type Height,
+  sky, sunLight, place, hsl, type Height,
 } from './kit'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { Water } from 'three/addons/objects/Water.js'
@@ -339,7 +339,7 @@ function ocean(ctx: Ctx): EnvBuild {
 }
 
 function forest(ctx: Ctx): EnvBuild {
-  const { scene, sun } = outdoor(ctx, { elev: 22, azim: 120, turbidity: 5, rayleigh: 1.2, fog: '#9fb39a', density: 0.022, sun: '#fff0c8', sunI: 3, hemi: ['#c8e0c0', '#2f4a22', 0.7] })
+  const { scene, sun } = outdoor(ctx, { elev: 22, azim: 120, turbidity: 5, rayleigh: 1.2, fog: '#a9bba4', density: 0.011, sun: '#fff0c8', sunI: 3, hemi: ['#c8e0c0', '#2f4a22', 0.7] })
   const r = rng(81)
   const h: Height = (x, z) => away(x, z, 8, 30) * fbm(x * 0.03, z * 0.03, 3) * 5
   add(scene, terrain(h, (_y, _s, x, z) => mix('#3e5a22', '#5c6e2c', 0.5 + fbm(x * 0.12, z * 0.12, 3)).lerp(C('#5a4632'), smooth(0.3, 0.6, noise(x * 0.2, z * 0.2) + 0.3)), { size: 400, bump: grainTex(200) }))
@@ -375,7 +375,7 @@ function desert(ctx: Ctx): EnvBuild {
   // mesas on the horizon
   const rock = vcMat()
   const mesas: THREE.BufferGeometry[] = []
-  for (const [x, z] of scatter(r, 12, 160, 300)) { const s = 20 + r() * 40; mesas.push(paint(at(lumpy(new THREE.CylinderGeometry(s, s * 1.4, s * 0.9, 12, 4), s * 0.06, 0.04, x), x, s * 0.4, z), '#b0623a', 0.12, r)) }
+  for (const [x, z] of scatter(r, 12, 200, 320)) { const s = 15 + r() * 30; mesas.push(paint(at(lumpy(new THREE.CylinderGeometry(s, s * 1.4, s * 0.9, 28, 6), s * 0.06, 0.04, x), x, s * 0.4, z), '#b0623a', 0.12, r)) }
   add(scene, meshAt(merge(mesas), rock, 0, 0, 0, false))
   forestOf(scene, r, h, 30, 6, 80, [cactusGeo(r, 1.2), cactusGeo(r, 1.6)], [0.8, 1.3])
   forestOf(scene, r, h, 40, 5, 120, [rockGeo(3, 1, '#a46a45'), rockGeo(4, 1.5, '#8e5a3a')], [0.4, 1.8])
@@ -390,12 +390,12 @@ function mountains(ctx: Ctx): EnvBuild {
     const d = Math.hypot(x - EYE.x, z - EYE.z)
     let ridged = 0, a = 1, f = 0.006
     for (let i = 0; i < 5; i++) { ridged += (1 - Math.abs(noise(x * f, i * 3.3, z * f))) ** 2 * a; a *= 0.5; f *= 2 }
-    return away(x, z, 8, 30) * (fbm(x * 0.02, z * 0.02, 2) * 3 + smooth(90, 260, d) * ridged * 320 + smooth(30, 90, d) * 4 - 2)
+    return away(x, z, 8, 30) * (fbm(x * 0.02, z * 0.02, 2) * 3 + smooth(160, 420, d) * ridged * 190 + smooth(30, 120, d) * 6 - 2)
   }
   add(scene, terrain(h, (y, sl, x, z) => {
     const g = mix('#4f6e35', '#6b7a45', 0.5 + fbm(x * 0.05, z * 0.05, 2))
-    return g.lerp(C('#6d665e'), smooth(0.25, 0.55, sl) * smooth(5, 30, y)).lerp(C('#f4f7fb'), smooth(85, 110, y + fbm(x * 0.05, z * 0.05, 2) * 25) * (1 - smooth(0.6, 0.8, sl)))
-  }, { size: 900, seg: 220, bump: grainTex(200) }))
+    return g.lerp(C('#6d665e'), smooth(0.25, 0.55, sl) * smooth(5, 30, y)).lerp(C('#f4f7fb'), smooth(70, 95, y + fbm(x * 0.05, z * 0.05, 2) * 25) * (1 - smooth(0.6, 0.8, sl)))
+  }, { size: 1100, seg: 240, bump: grainTex(200) }))
   const lake = meshAt(new THREE.CircleGeometry(22, 48).rotateX(-Math.PI / 2), std({ color: '#1f4a63', roughness: 0.02, metalness: 0.9, envMapIntensity: 1.2 }), -14, 0.15, -26, false)
   add(scene, lake)
   forestOf(scene, r, h, 260, 14, 160, [pineGeo(r, 2), pineGeo(r, 2.6)], [0.7, 1.3], (x, z) => h(x, z) < 40 && Math.hypot(x + 14, z + 26) > 23 && !(z < EYE.z - 8 && Math.abs(x - EYE.x) < 25 + (EYE.z - z) * 0.6))
@@ -497,7 +497,7 @@ function classroom(ctx: Ctx): EnvBuild {
   const books: THREE.BufferGeometry[] = []
   for (let s = 0; s < 4; s++) for (let i = 0; i < 26; i++) {
     const bh = 0.25 + r() * 0.12
-    books.push(paint(at(new THREE.BoxGeometry(0.2, bh, 0.06 + r() * 0.05), 0, 0.42 + s * 0.5 + bh / 2, -3 + i * 0.12), new THREE.Color().setHSL(r(), 0.5, 0.4), 0.1, r))
+    books.push(paint(at(new THREE.BoxGeometry(0.2, bh, 0.06 + r() * 0.05), 0, 0.42 + s * 0.5 + bh / 2, -3 + i * 0.12), hsl(r(), 0.5, 0.4), 0.1, r))
   }
   books.push(paint(at(new THREE.BoxGeometry(0.4, 2.3, 3.4), 0.1, 1.15, -1.5), '#8a6440', 0.05, r))
   const shelf = meshAt(merge(books), vcMat(), cx + 10.7, 0, cz + 2)
@@ -573,7 +573,7 @@ function lab(ctx: Ctx): EnvBuild {
   add(scene, beam)
   // shelves of bottles + a fume hood
   const bottles: THREE.BufferGeometry[] = []
-  for (let s = 0; s < 3; s++) for (let i = 0; i < 16; i++) bottles.push(paint(at(new THREE.CylinderGeometry(0.07, 0.08, 0.26, 8), (i - 8) * 0.22, 1.3 + s * 0.55, 0), new THREE.Color().setHSL(r(), 0.6, 0.45), 0.1, r))
+  for (let s = 0; s < 3; s++) for (let i = 0; i < 16; i++) bottles.push(paint(at(new THREE.CylinderGeometry(0.07, 0.08, 0.26, 8), (i - 8) * 0.22, 1.3 + s * 0.55, 0), hsl(r(), 0.6, 0.45), 0.1, r))
   for (let s = 0; s < 3; s++) bottles.push(paint(at(new THREE.BoxGeometry(3.8, 0.04, 0.35), 0, 1.15 + s * 0.55, 0), '#c9d1d9', 0.02, r))
   add(scene, meshAt(merge(bottles), vcMat({ roughness: 0.3 }), cx + 1, 0, cz + 8.75))
   add(scene, meshAt(new THREE.BoxGeometry(2.6, 3, 1.2), std({ color: '#c6ccd3', metalness: 0.4, roughness: 0.4 }), cx + 10.3, 1.5, cz - 6, true))
