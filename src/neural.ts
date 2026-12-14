@@ -38,8 +38,21 @@ const send = (m: ToWorker) => worker?.postMessage(m)
 /** Browsers only play sound after a tap: call this inside one. */
 export function unlockAudio() {
   if (!neuralSupported) return
+  // iPhone: let it play even with the silent switch on, like the device voice does
+  const session = (navigator as { audioSession?: { type: string } }).audioSession
+  if (session) session.type = 'playback'
   ctx ??= new AudioContext()
   if (ctx.state === 'suspended') void ctx.resume()
+}
+// Any tap or key press counts, so sound also works when a message is sent by voice typing (not a tap).
+if (neuralSupported && typeof document !== 'undefined')
+  for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, unlockAudio, { capture: true, passive: true })
+
+/** True once the browser lets the page play sound (waits briefly for a pending resume). */
+export async function audioRunning(): Promise<boolean> {
+  if (!ctx) return false
+  if (ctx.state !== 'running') await Promise.race([ctx.resume().catch(() => {}), new Promise(r => setTimeout(r, 400))])
+  return ctx.state === 'running'
 }
 
 /** Generates one sentence (null if it failed: the caller falls back to the device voice). */

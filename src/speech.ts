@@ -1,4 +1,4 @@
-import { cancelSynth, loadNeural, neural, play, synth, unlockAudio } from './neural.ts'
+import { audioRunning, cancelSynth, loadNeural, neural, play, synth, unlockAudio } from './neural.ts'
 // Read-aloud with the browser's free built-in voices (Web Speech API). No server, no cost.
 export const speechSupported = typeof globalThis.speechSynthesis !== 'undefined'
 
@@ -104,11 +104,13 @@ function next() {
     setTimeout(() => finished(item), 6000 + item.text.length * 150) // some browsers never fire onend: don't stall the queue
   }
   if (!item.audio) return device()
-  item.audio.then(b => {
+  item.audio.then(async b => {
     if (current !== item) return // cancelled meanwhile
-    if (!b) return device()
+    if (!b || !(await audioRunning())) return current === item && device() // sound blocked: speak with the device voice
+    if (current !== item) return
     emit(item.text)
     item.stop = play(b, item.pitch, () => finished(item))
+    setTimeout(() => finished(item), (b.duration / item.pitch) * 1000 + 3000) // never let a lost "ended" event stall the queue
   })
 }
 function finished(item: Item) {
