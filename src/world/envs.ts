@@ -9,7 +9,7 @@ import { Water } from 'three/addons/objects/Water.js'
 
 import type { Env } from '../World'
 export type { Env }
-export type EnvBuild = { scene: THREE.Scene; exposure: number; castY?: number; pitch?: number; helmet?: boolean; update?: (t: number, dt: number, cam: THREE.Camera) => void }
+export type EnvBuild = { scene: THREE.Scene; exposure: number; seats?: [number, number][]; castY?: number; pitch?: number; helmet?: boolean; update?: (t: number, dt: number, cam: THREE.Camera) => void }
 type Ctx = { pmrem: THREE.PMREMGenerator; renderer: THREE.WebGLRenderer }
 
 const C = (c: THREE.ColorRepresentation) => new THREE.Color(c)
@@ -508,16 +508,22 @@ function classroom(ctx: Ctx): EnvBuild {
     if (Math.hypot(x - CAST.x, z - CAST.z) < 3 || Math.hypot(x - EYE.x, z - EYE.z) < 2.5) continue
     desks.push([x, 0, z, Math.PI]); chairs.push([x, 0, z + 0.65, Math.PI])
   }
+  // 12 classmate seats in rows facing the board, left of the stage so the hero framing stays clear
+  const seats: [number, number][] = []
+  for (let row = 0; row < 3; row++) for (let col = 0; col < 4; col++) {
+    const x = cx - 8 + col * 2.05, z = cz - 6.3 + row * 2.1
+    seats.push([x, z + 0.65]); desks.push([x, 0, z, Math.PI]); chairs.push([x, 0, z + 0.65, Math.PI])
+  }
   place(scene, 'SchoolDesk_01', 0.78, desks)
   place(scene, 'SchoolChair_01', 0.85, chairs)
   place(scene, 'potted_plant_04', 1.4, [[cx - 9.5, 0, cz - 8, 0], [cx + 9.5, 0, cz - 8, 1]])
   // teacher's desk + globe + clock
-  add(scene, meshAt(new THREE.BoxGeometry(2.2, 0.8, 1), std({ color: '#7a5130', roughness: 0.6 }), cx - 5, 0.4, cz - 6))
-  const globe = meshAt(new THREE.SphereGeometry(0.28, 32, 16), std({ map: planetTex('earth'), roughness: 0.4 }), cx - 4.4, 1.15, cz - 6)
-  add(scene, globe); add(scene, meshAt(new THREE.CylinderGeometry(0.05, 0.15, 0.1), std({ color: '#333' }), cx - 4.4, 0.85, cz - 6))
+  add(scene, meshAt(new THREE.BoxGeometry(2.2, 0.8, 1), std({ color: '#7a5130', roughness: 0.6 }), cx + 5, 0.4, cz - 7))
+  const globe = meshAt(new THREE.SphereGeometry(0.28, 32, 16), std({ map: planetTex('earth'), roughness: 0.4 }), cx + 5.6, 1.15, cz - 7)
+  add(scene, globe); add(scene, meshAt(new THREE.CylinderGeometry(0.05, 0.15, 0.1), std({ color: '#333' }), cx + 5.6, 0.85, cz - 7))
   const clock = canvasTex(128, 128, g => { g.fillStyle = '#fff'; g.beginPath(); g.arc(64, 64, 60, 0, 7); g.fill(); g.strokeStyle = '#222'; g.lineWidth = 6; g.stroke(); g.lineWidth = 4; g.beginPath(); g.moveTo(64, 64); g.lineTo(64, 24); g.moveTo(64, 64); g.lineTo(94, 70); g.stroke() })
   add(scene, meshAt(new THREE.CircleGeometry(0.35, 32), new THREE.MeshBasicMaterial({ map: clock }), cx + 5.5, 3.4, bz + 0.03, false))
-  return { scene, exposure: 0.75, update: t => { globe.rotation.y = t * 0.3 } }
+  return { scene, exposure: 0.75, seats, update: t => { globe.rotation.y = t * 0.3 } }
 }
 
 function lab(ctx: Ctx): EnvBuild {

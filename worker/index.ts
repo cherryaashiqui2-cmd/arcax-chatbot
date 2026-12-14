@@ -5,9 +5,13 @@ import { cleanConversation, MAX_CONVERSATION_BYTES, SESSION_DAYS, USERNAME, vali
 import { cleanProfile, profileContext, type Profile, type WeakTopic } from '../shared/profile'
 
 export { UserStore } from './accounts'
+export { ClassRoom } from './classroom'
+import type { ClassRoom } from './classroom'
+import { SERVERS, type Server } from './class-core'
 
 interface Env {
   USERS: DurableObjectNamespace<UserStore> // one private store per account (wrangler.toml)
+  CLASSES: DurableObjectNamespace<ClassRoom> // one live 3D classroom per server (India, Western)
   AI?: { run(model: string, input: unknown): Promise<unknown> } // Workers AI binding (wrangler.toml)
   AI_MODEL?: string // Workers AI model id
   // Optional OpenAI-compatible provider (Groq, OpenRouter, Gemini...). Used instead of Workers AI when both are set.
@@ -97,6 +101,18 @@ export default {
         return ok(p)
       }
       if (method === 'DELETE') { await user.store.setProfile(null); return ok() }
+    }
+    if (pathname === '/api/class' && method === 'GET') {
+      // live classroom (WebSocket). Browsers always send Origin on WebSockets: only our own page may join.
+      if (request.headers.get('upgrade') !== 'websocket') return json(426, 'WebSocket required.')
+      if (!origin || new URL(origin).host !== url.host) return json(403, 'Forbidden origin')
+      if (rateLimited('class:' + ip, 30)) return json(429, 'Too many joins. Please wait a minute.')
+      const asked = url.searchParams.get('server')
+      const server: Server = asked === 'india' || asked === 'west' ? asked
+        : (request as { cf?: { country?: string } }).cf?.country === 'IN' ? 'india' : 'west'
+      const room = env.CLASSES.get(env.CLASSES.idFromName(server), { locationHint: SERVERS[server] })
+      const headers = new Headers(request.headers); headers.set('x-class-name', user.username); headers.set('x-class-server', server)
+      return room.fetch(new Request(request.url, { headers }))
     }
     if (pathname === '/api/image' && method === 'GET') {
       if (rateLimited('img:' + ip, 30)) return json(429, 'Too many pictures. Please wait a minute.')

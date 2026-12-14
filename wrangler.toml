@@ -31,3 +31,12 @@ class_name = "UserStore"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["UserStore"]
+
+# Live 3D classrooms: one per server (India, Western), placed near their students. Holds no stored data.
+[[durable_objects.bindings]]
+name = "CLASSES"
+class_name = "ClassRoom"
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["ClassRoom"]

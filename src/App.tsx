@@ -6,6 +6,7 @@ import { RecoveryCode } from './Login'
 import { Home, ProfileCard, ProfileForm, ProgressPage, ToolForm, ToolGrid } from './Pages'
 import Robot, { type RobotState } from './Robot'
 import { guessScene, lastScene, type Scene } from './scene'
+import { PHRASES, REACTION_EMOJI, REACTIONS, useClassroom, type ClassServer } from './classroom'
 
 const World = lazy(() => import('./World')) // three.js world: loads only in the Live Tutor
 import { isStudent, TOOLS, type Tool } from './tools'
@@ -59,6 +60,9 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
   const [reaction, setReaction] = useState<RobotState | null>(null) // short robot reaction to a quiz answer
   const [atBoard, setAtBoard] = useState(false) // the robot is drawing a diagram on a board in the lesson
   const [subtitles, setSubtitles] = usePersisted(k + 'subtitles', false) // 3D World is voice only; subtitles are optional
+  const [classServer, setClassServer] = usePersisted<ClassServer>(k + 'classServer', 'auto') // live classroom: India or Western server
+  const [hand, setHand] = useState(false)
+  const [phrasesOpen, setPhrasesOpen] = useState(false)
   const [trip, setTrip] = useState<{ scene: Scene; id: number } | null>(null) // latest travel started by a fresh tutor reply
   useEffect(() => {
     const on = (e: Event) => setTrip(t => ({ scene: (e as CustomEvent<Scene>).detail, id: (t?.id ?? 0) + 1 }))
@@ -346,8 +350,14 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
     : speaking || (busy && mode !== 'chat') ? 'talking' : 'idle')
   const showHome = !page && !active && mode === 'chat' && !busy
   const inWorld = mode === 'world' && !page
-  const voiceOnly = inWorld && speechSupported && !subtitles // the guide is heard, not read
+  // no device voice for the chosen language (e.g. Telugu on some laptops): show the words instead of silence (decided once voices have loaded)
+  const noVoice = !!langCode && speechSupported && voiceCount > 0 && voicesFor(langCode).length === 0
+  const voiceOnly = inWorld && speechSupported && !subtitles && !noVoice // the guide is heard, not read
   const worldScene = trip?.scene ?? lastScene(messages.map(m => m.content))
+  const inClass = inWorld && !!user && (worldScene?.env ?? 'classroom') === 'classroom' // classmates meet in the 3D classroom
+  const klass = useClassroom(inClass, classServer)
+  useEffect(() => { if (!inClass) setHand(false) }, [inClass])
+  const raiseHand = () => { klass.send({ t: 'state', s: hand ? 'idle' : 'hand' }); setHand(!hand) }
   const nav: { id: string; icon: string; label: string; on: boolean; go: () => void }[] = [
     { id: 'home', icon: '🏠', label: 'Home', on: showHome, go: () => newChat() },
     { id: 'tutor', icon: '✏️', label: 'Tutor', on: !page && mode === 'tutor', go: () => newChat('tutor') },
@@ -405,7 +415,7 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
           <Suspense fallback={null}>
             <World className="world-bg" env={worldScene?.env ?? 'classroom'} robotState={atBoard ? 'drawing' : robotState}
               trip={trip && trip.scene.travel !== 'none' ? { kind: trip.scene.travel, to: trip.scene.to, label: trip.scene.label, forward: trip.scene.forward } : null}
-              tripId={trip?.id ?? 0} />
+              tripId={trip?.id ?? 0} classmates={inClass ? klass.members : undefined} bubbles={klass.bubbles.filter(b => b.id !== 'me')} />
           </Suspense>
         )}
         <header className="topbar">
@@ -416,6 +426,18 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
           </select>
           <button className="icon" aria-label="New chat" title="New chat" onClick={() => newChat(mode)}>＋</button>
         </header>
+        {inClass && (
+          <div className="class-bar" role="toolbar" aria-label="Classroom">
+            <span className="class-who" title={klass.members.map(m => m.name).join(', ')}>
+              {klass.status === 'in' ? `👥 ${klass.members.length} classmate${klass.members.length === 1 ? '' : 's'} online` : klass.status === 'error' ? '⚠️ Can\'t reach the class right now' : '⏳ Joining class…'}
+              {klass.joined && <>{' · '}{klass.joined === 'india' ? '🇮🇳 India server' : '🌍 Western server'}</>}</span>
+            <button className={`ghost small ${hand ? 'on' : ''}`} aria-pressed={hand} onClick={raiseHand}>✋ {hand ? 'Hand up' : 'Raise hand'}</button>
+            {REACTIONS.map(r => <button key={r} className="ghost small emoji" aria-label={`React ${REACTION_EMOJI[r]}`} onClick={() => klass.send({ t: 'say', k: r })}>{REACTION_EMOJI[r]}</button>)}
+            <button className="ghost small" aria-expanded={phrasesOpen} onClick={() => setPhrasesOpen(!phrasesOpen)}>💬 Say…</button>
+          </div>
+        )}
+        {inClass && phrasesOpen && <div className="phrase-menu">{PHRASES.map(([key, text]) =>
+          <button key={key} className="chip" onClick={() => { klass.send({ t: 'say', k: key }); setPhrasesOpen(false) }}>{text}</button>)}</div>}
         {(saveError || !loaded) && <div className={`banner ${saveError ? 'bad' : ''}`} role="status">{saveError ?? 'Loading your chats…'}</div>}
 
         <div className={`scroll ${mode === 'tutor' && !page ? 'tutor-space' : ''}`} ref={scrollRef}>
@@ -485,7 +507,8 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
               <div className="world-talk">
                 {voiceOnly && <p className="world-caption" aria-live="polite">{caption ? <span className="sr-only">{caption}</span> : null}
                   <span aria-hidden>{busy && !stream?.text ? '🤔 Thinking…' : caption || speaking ? '🔊 Speaking…' : listening ? '🎙️ Listening…' : '🎙️ Tap the mic to talk'}</span></p>}
-                <button className="ghost small" onClick={() => setSubtitles(!subtitles)} aria-pressed={subtitles}>{subtitles ? 'Hide text' : 'CC Show text'}</button>
+                {noVoice ? <p className="world-caption small">No {language} voice on this device, so here is the text. Add one in your phone's Text-to-speech settings.</p>
+                  : <button className="ghost small" onClick={() => setSubtitles(!subtitles)} aria-pressed={subtitles}>{subtitles ? 'Hide text' : 'CC Show text'}</button>}
               </div>
             )}
             <div className={`thread ${voiceOnly ? 'voice-only' : ''}`} aria-live={voiceOnly ? 'off' : 'polite'}>
@@ -587,6 +610,11 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
             <label className="row">Theme
               <select value={theme} onChange={e => setTheme(e.target.value as Theme)}>
                 <option value="system">Match my device</option><option value="dark">Dark</option><option value="light">Light</option>
+              </select>
+            </label>
+            <label className="row">3D World class server
+              <select value={classServer} onChange={e => setClassServer(e.target.value as ClassServer)}>
+                <option value="auto">Nearest (automatic)</option><option value="india">🇮🇳 India</option><option value="west">🌍 Western</option>
               </select>
             </label>
             {speechSupported && <fieldset className="voice-set"><legend>🔊 Voice</legend>

@@ -2,6 +2,7 @@
 import { THREE, CAST, EYE, canvasTex, glowTex, puffTex, planetTex, sky, rng } from './kit'
 import { BUILDERS, type Env, type EnvBuild } from './envs'
 import { buildAvatar, buildPod } from './cast'
+import { createClassmates, type Classmate } from './classmates'
 import { buildRobot, type RobotState } from '../Robot'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 
@@ -9,6 +10,8 @@ export type Engine = {
   setEnv(env: Env): void
   setState(s: RobotState): void
   setLookAround(on: boolean): void
+  setClassmates(list: Classmate[]): void
+  bubble(id: string, text: string): void
   startTrip(kind: 'time' | 'place', forward: boolean, ms: number): void
   endTrip(): void
   dispose(): void
@@ -59,12 +62,15 @@ export function createEngine(host: HTMLElement): Engine {
     cast.position.set(0, cur?.build.castY ?? 0, 0); cast.rotation.set(0, 0, 0)
   }
 
+  const mates = createClassmates(!desktop || innerWidth < 700)
   let cur: { env: Env; build: EnvBuild } | null = null, state: RobotState = 'idle', lookOn = true
   const setEnv = (env: Env) => {
     if (cur?.env === env) return
     const old = cur
     cur = { env, build: BUILDERS[env]({ pmrem, renderer }) }
+    mates.attach(null, undefined)
     if (old) { old.build.scene.remove(cast); disposeScene(old.build.scene) }
+    if (env === 'classroom') mates.attach(cur.build.scene, cur.build.seats)
     avatar.helmet.visible = !!cur.build.helmet
     if (!trip) { cur.build.scene.add(cast); standCast() }
   }
@@ -100,7 +106,13 @@ export function createEngine(host: HTMLElement): Engine {
       look.yaw = Math.atan2(Math.sin(look.yaw), Math.cos(look.yaw))
       const k = 1 - Math.exp(-dt * 1.5); look.yaw -= look.yaw * k; look.pitch -= look.pitch * k
     }
-    camera.rotation.set(-0.05 + (cur?.build.pitch ?? 0) + look.pitch + Math.sin(t * 0.09) * 0.01 * drift, look.yaw + Math.sin(t * 0.06) * 0.03 * drift, 0)
+    // portrait classroom with classmates: step back to the right and turn toward the desks so both the class and the cast show
+    const classView = camera.aspect < 1 && cur?.env === 'classroom' && mates.count() > 0
+    const fov = classView ? 62 : 45
+    if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix() }
+    let yaw0 = 0, pitch0 = -0.05 + (cur?.build.pitch ?? 0)
+    if (classView) { camera.position.x += 4.9; camera.position.y += 1.25; camera.position.z += 2.6; yaw0 = 0.62; pitch0 = -0.16 }
+    camera.rotation.set(pitch0 + look.pitch + Math.sin(t * 0.09) * 0.01 * drift, yaw0 + look.yaw + Math.sin(t * 0.06) * 0.03 * drift, 0)
     if (shake > 0) { camera.position.x += (Math.random() - 0.5) * shake * 0.15; camera.position.y += (Math.random() - 0.5) * shake * 0.15; shake = Math.max(0, shake - dt * 1.6) }
   }
   let shake = 0
@@ -149,6 +161,7 @@ export function createEngine(host: HTMLElement): Engine {
       robot.update(state, t, dt, { board: true })
       avatar.update(t, state, false, dt)
       cur.build.update?.(t, dt, camera)
+      if (cur.env === 'classroom') mates.update(t, dt)
       frameEnvCamera(t, dt)
       renderer.toneMappingExposure = cur.build.exposure
       renderer.render(cur.build.scene, camera)
@@ -164,11 +177,13 @@ export function createEngine(host: HTMLElement): Engine {
 
   return {
     setEnv, setState: s => { state = s }, setLookAround: on => { lookOn = on }, startTrip, endTrip,
+    setClassmates: list => mates.set(list), bubble: (id, text) => mates.bubble(id, text),
     dispose: () => {
       cancelAnimationFrame(raf)
       document.removeEventListener('visibilitychange', sync)
       ro.disconnect()
       cast.removeFromParent()
+      mates.dispose(); mates.attach(null, undefined)
       if (cur) disposeScene(cur.build.scene)
       if (cut) { disposeScene(cut.vortex.scene); disposeScene(cut.flight.scene) }
       robot.dispose()

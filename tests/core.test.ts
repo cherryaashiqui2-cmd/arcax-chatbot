@@ -218,3 +218,11 @@ test('3D World guesses the destination when the AI forgets its scene block', asy
   assert.equal(guessScene('How does the heart pump blood?')?.env, 'body')
   assert.equal(guessScene('what is 2 + 2'), null)
 })
+
+test('live classroom accepts only states and the fixed friendly phrases (no free text between strangers)', async () => {
+  const { classMessage, SAYINGS } = await import('../worker/class-core.ts')
+  assert.deepEqual(classMessage('{"t":"state","s":"hand"}'), { state: 'hand' })
+  assert.deepEqual(classMessage('{"t":"say","k":"thanks"}'), { say: SAYINGS.thanks })
+  for (const bad of ['{"t":"say","k":"you are dumb"}', '{"t":"say","text":"hello"}', '{"t":"state","s":"admin"}', '{"t":"say","k":"__proto__"}', 'not json', 'x'.repeat(300), 42])
+    assert.equal(classMessage(bad), null)
+})

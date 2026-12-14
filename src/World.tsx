@@ -6,9 +6,13 @@ import './world.css'
 export type Env = 'classroom' | 'ancient' | 'medieval' | 'industrial' | 'modern' | 'future' | 'space' | 'ocean' | 'forest' | 'desert' | 'mountains' | 'city' | 'lab' | 'body'
 /** to: "1857" or "Egypt"; forward: travelling into the future (time trips only). */
 export type Trip = { kind: 'time' | 'place'; to: string; label: string; forward?: boolean }
+/** Another learner online in the same class (never the user). */
+export type Classmate = { id: string; name: string; state: 'idle' | 'hand' | 'talking' }
+export type Bubble = { id: string; text: string; key: number }
 export const ENVS: Env[] = ['classroom', 'ancient', 'medieval', 'industrial', 'modern', 'future', 'space', 'ocean', 'forest', 'desert', 'mountains', 'city', 'lab', 'body']
 
-type Props = { env: Env; trip: Trip | null; tripId: number; robotState: RobotState; onArrive?: () => void; className?: string; lookAround?: boolean }
+type Props = { env: Env; trip: Trip | null; tripId: number; robotState: RobotState; onArrive?: () => void; className?: string; lookAround?: boolean
+  classmates?: Classmate[]; bubbles?: Bubble[] } // classroom only: up to 12 seated, the rest as "+N more"
 const TRIP_MS = 7000
 const NOW = new Date().getFullYear()
 
@@ -23,14 +27,14 @@ const fmtYear = (y: number) => (y < 0 ? `${-y} BC` : String(y))
 const ease = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2)
 
 /** 3D learning world behind the tutor, plus the time/travel machine cutscene. Plays a trip whenever tripId changes (not on mount). */
-export default function World({ env, trip, tripId, robotState, onArrive, className, lookAround = true }: Props): JSX.Element {
+export default function World({ env, trip, tripId, robotState, onArrive, className, lookAround = true, classmates, bubbles }: Props): JSX.Element {
   const host = useRef<HTMLDivElement>(null)
   const engine = useRef<Engine | null>(null)
   const [mode, setMode] = useState<'loading' | 'ready' | 'fallback'>('loading')
   const [playing, setPlaying] = useState<{ trip: Trip; id: number } | null>(null)
   const [flash, setFlash] = useState(0) // white arrival flash fading out over the revealed world
-  const latest = useRef({ env, robotState, onArrive, lookAround })
-  latest.current = { env, robotState, onArrive, lookAround }
+  const latest = useRef({ env, robotState, onArrive, lookAround, classmates })
+  latest.current = { env, robotState, onArrive, lookAround, classmates }
   const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
 
   useEffect(() => {
@@ -38,7 +42,7 @@ export default function World({ env, trip, tripId, robotState, onArrive, classNa
     import('./world/engine').then(m => {
       if (disposed || !host.current) return
       const e = m.createEngine(host.current)
-      e.setEnv(latest.current.env); e.setState(latest.current.robotState); e.setLookAround(latest.current.lookAround)
+      e.setEnv(latest.current.env); e.setState(latest.current.robotState); e.setLookAround(latest.current.lookAround); e.setClassmates(latest.current.classmates ?? [])
       engine.current = e
       setMode('ready')
     }).catch(() => { if (!disposed) setMode('fallback') })
@@ -47,6 +51,13 @@ export default function World({ env, trip, tripId, robotState, onArrive, classNa
   useEffect(() => { engine.current?.setEnv(env) }, [env, mode])
   useEffect(() => { engine.current?.setState(robotState) }, [robotState, mode])
   useEffect(() => { engine.current?.setLookAround(lookAround) }, [lookAround, mode])
+  useEffect(() => { engine.current?.setClassmates(classmates ?? []) }, [classmates, mode])
+  const seenBubble = useRef(new Set<number>())
+  useEffect(() => { // each bubble key shows once
+    if (!engine.current) return
+    for (const b of bubbles ?? []) if (!seenBubble.current.has(b.key)) { seenBubble.current.add(b.key); engine.current?.bubble(b.id, b.text) }
+    if (seenBubble.current.size > 500) seenBubble.current = new Set((bubbles ?? []).map(b => b.key))
+  }, [bubbles, mode])
 
   // trips: start on tripId change, finish after the cutscene (or on skip)
   const lastTrip = useRef(tripId)

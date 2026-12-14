@@ -1,7 +1,7 @@
 // The learner's avatar (a friendly stylised figure, not a real person) and the time/travel pod they ride in.
 import { THREE } from './kit'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js'
 import type { RobotState } from '../Robot'
 
 const std = (color: string, o: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.6, ...o })
@@ -78,13 +78,21 @@ export function buildAvatar() {
 }
 
 /** Quaternius "Ultimate Animated Character" (CC0): skinned glTF with Idle / Victory / SitDown clips. */
+let human: Promise<GLTF> | null = null
+/** The shared CC0 character, loaded once; userData.k / userData.minY normalise it to ~1.85 units tall standing on y=0. */
+export function humanGltf() {
+  human ??= new GLTFLoader().loadAsync((import.meta.env?.BASE_URL ?? '/') + 'world/models/human/Casual2_Female.glb').then(g => {
+    const box = new THREE.Box3().setFromObject(g.scene)
+    g.userData = { k: 1.85 / (box.max.y - box.min.y), minY: box.min.y }
+    return g
+  })
+  return human
+}
 function loadHuman() {
-  const url = (import.meta.env?.BASE_URL ?? '/') + 'world/models/human/Casual2_Female.gltf'
-  return new GLTFLoader().loadAsync(url).then(g => {
-    const root = g.scene
-    const box = new THREE.Box3().setFromObject(root), k = 1.85 / (box.max.y - box.min.y) // ~1.67 m after the cast's 0.9 scale
+  return humanGltf().then(g => {
+    const root = g.scene, k = g.userData.k as number
     root.scale.setScalar(k)
-    root.position.y = -box.min.y * k
+    root.position.y = -g.userData.minY * k
     const tint: Record<string, string> = { Skin: '#d9a07c', Shirt: '#7c5cff', Pants: '#2a2f4a', Hair: '#3b2a4f', Face: '#1d1530' }
     root.traverse(o => {
       const m = o as THREE.Mesh
