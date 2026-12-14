@@ -1,6 +1,7 @@
 // The learner's avatar (a friendly stylised figure, not a real person) and the time/travel pod they ride in.
 import { THREE } from './kit'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import type { RobotState } from '../Robot'
 
 const std = (color: string, o: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.6, ...o })
@@ -44,7 +45,9 @@ export function buildAvatar() {
   helmet.visible = false
   group.scale.setScalar(0.9)
 
-  const update = (t: number, mood: RobotState, seated: boolean) => {
+  let real: null | ((dt: number, mood: RobotState, seated: boolean) => void) = null
+  const update = (t: number, mood: RobotState, seated: boolean, dt = 0) => {
+    if (real) return real(dt, mood, seated)
     const S = Math.sin
     const cheer = mood === 'celebrate', happy = mood === 'happy', think = mood === 'thinking'
     body.position.y = seated ? -0.4 : cheer ? Math.abs(S(t * 3.4)) * 0.12 : 0
@@ -58,7 +61,68 @@ export function buildAvatar() {
     else if (seated) { l.rotation.set(-0.9, 0, -0.2); r.rotation.set(-0.9, 0, 0.2) }
     else { l.rotation.set(S(t * 0.9) * 0.08, 0, -0.12); r.rotation.set(-S(t * 0.9) * 0.08, 0, 0.12) }
   }
+  // Swap the stand-in for the rigged CC0 character once it has loaded; on failure the stand-in simply stays.
+  loadHuman().then(h => {
+    body.visible = false
+    group.add(h.root)
+    group.add(helmet); helmet.scale.setScalar(1.6) // the rigged character's head is larger than the stand-in's
+    const p = new THREE.Vector3()
+    real = (dt, mood, seated) => {
+      h.update(dt, mood, seated)
+      if (!helmet.visible) return
+      if (h.head) { group.updateWorldMatrix(true, true); group.worldToLocal(h.head.getWorldPosition(p)); helmet.position.set(p.x, p.y + 0.25, p.z) } // follow the head bone
+      else helmet.position.set(0, h.headY, 0)
+    }
+  }).catch(() => {})
   return { group, update, helmet }
+}
+
+/** Quaternius "Ultimate Animated Character" (CC0): skinned glTF with Idle / Victory / SitDown clips. */
+function loadHuman() {
+  const url = (import.meta.env?.BASE_URL ?? '/') + 'world/models/human/Casual2_Female.gltf'
+  return new GLTFLoader().loadAsync(url).then(g => {
+    const root = g.scene
+    const box = new THREE.Box3().setFromObject(root), k = 1.85 / (box.max.y - box.min.y) // ~1.67 m after the cast's 0.9 scale
+    root.scale.setScalar(k)
+    root.position.y = -box.min.y * k
+    const tint: Record<string, string> = { Skin: '#d9a07c', Shirt: '#7c5cff', Pants: '#2a2f4a', Hair: '#3b2a4f', Face: '#1d1530' }
+    root.traverse(o => {
+      const m = o as THREE.Mesh
+      if (!m.isMesh) return
+      m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false // skinned bounds don't follow the animation
+      const mat = m.material as THREE.MeshStandardMaterial
+      if (tint[mat.name]) mat.color.set(tint[mat.name])
+      mat.roughness = mat.name === 'Hair' ? 0.5 : 0.75; mat.metalness = 0
+    })
+    let head: THREE.Object3D | undefined
+    root.traverse(o => { if (o.name === 'Head') head = o })
+    root.updateWorldMatrix(true, true)
+    const headY = head ? head.getWorldPosition(new THREE.Vector3()).y + 0.12 * k : 1.7
+    const mixer = new THREE.AnimationMixer(root)
+    const act = (name: string, once = false) => {
+      const clip = g.animations.find(a => a.name === name)
+      const a = clip ? mixer.clipAction(clip) : null
+      if (a && once) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true }
+      return a
+    }
+    const clips = { idle: act('Idle'), cheer: act('Victory'), sit: act('SitDown', true) }
+    let cur: keyof typeof clips = 'idle'
+    clips.idle?.play()
+    const update = (dt: number, mood: RobotState, seated: boolean) => {
+      const want = seated ? 'sit' : mood === 'celebrate' || mood === 'happy' ? 'cheer' : 'idle'
+      if (want !== cur && clips[want]) {
+        const next = clips[want]!.reset().play()
+        if (clips[cur]) next.crossFadeFrom(clips[cur]!, 0.35, false)
+        cur = want
+      }
+      mixer.update(dt)
+      if (head) { // listening: tilt the head; thinking: look up and aside
+        if (mood === 'listening') head.rotation.z += 0.28
+        else if (mood === 'thinking') { head.rotation.x -= 0.25; head.rotation.y += 0.3 }
+      }
+    }
+    return { root, head, headY, update }
+  })
 }
 
 /** Glowing pod: gyroscope rings for the time machine, wings + thrusters for the travel machine. */

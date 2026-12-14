@@ -138,14 +138,14 @@ export function createEngine(host: HTMLElement): Engine {
       const p = Math.min(1, (now - trip.t0) / trip.ms)
       const sc = trip.kind === 'time' ? cut.vortex : cut.flight
       robot.update(p > 0.85 ? 'celebrate' : 'happy', t, dt, { board: false })
-      avatar.update(t, p > 0.85 ? 'celebrate' : 'idle', true)
+      avatar.update(t, p > 0.85 ? 'celebrate' : 'idle', true, dt)
       cut.pod.update(t)
       sc.update(p, t, dt, camera)
       renderer.toneMappingExposure = sc.exposure
       renderer.render(sc.scene, camera)
     } else if (cur) {
       robot.update(state, t, dt, { board: true })
-      avatar.update(t, state, false)
+      avatar.update(t, state, false, dt)
       cur.build.update?.(t, dt, camera)
       frameEnvCamera(t, dt)
       renderer.toneMappingExposure = cur.build.exposure
