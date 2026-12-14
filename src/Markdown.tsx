@@ -127,7 +127,8 @@ function SceneChip({ src, animate }: { src: string; animate: boolean }) {
   const scene = parseScene(src)
   useEffect(() => { if (scene && animate) window.dispatchEvent(new CustomEvent('xplnr-scene', { detail: scene })) }, [src, animate]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!scene) return null
-  const text = scene.travel === 'time' ? `🕰️ Time machine → ${scene.label}` : scene.travel === 'place' ? `✈️ Travel machine → ${scene.label}` : `🌍 ${scene.label || scene.env}`
+  const label = scene.label.replace(/(^|\s)-(\d{1,5})\b/, '$1$2 BC') // -2560 → 2560 BC
+  const text = scene.travel === 'time' ? `🕰️ Time machine → ${label}` : scene.travel === 'place' ? `✈️ Travel machine → ${label}` : `🌍 ${label || scene.env}`
   return <p className="scene-chip">{text}</p>
 }
 

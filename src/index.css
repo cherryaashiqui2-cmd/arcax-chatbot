@@ -391,7 +391,7 @@ select { background: var(--panel2); border: 1px solid var(--line); border-radius
 
 /* ---- 3D learning world: the Live Tutor happens inside it; lesson panels are frosted glass on top ---- */
 .main.in-world { position: relative; isolation: isolate; }
-.world-bg { position: absolute; inset: 0; z-index: 0; }
+.main.in-world > .world-bg { position: absolute; inset: 0; z-index: 0; }
 .main.in-world > :not(.world-bg) { position: relative; z-index: 1; }
 .in-world .topbar { background: color-mix(in srgb, var(--bg) 55%, transparent); }
 .in-world .scroll { pointer-events: none; } /* empty areas let drags reach the world (look around) */
@@ -400,7 +400,7 @@ select { background: var(--panel2); border: 1px solid var(--line); border-radius
 .in-world .msg.assistant .bubble, .in-world .tutor-empty .board, .in-world .tutor-empty .suggestions .chip, .in-world .inputwrap {
   background: color-mix(in srgb, var(--panel) 80%, transparent); backdrop-filter: blur(14px) saturate(1.2); -webkit-backdrop-filter: blur(14px) saturate(1.2); }
 .in-world .robot-dock { background: none; }
-.in-world .robot-dock > [data-state], .in-world .tutor-empty > [data-state] { display: none; } /* the robot stands in the world instead */
+.in-world .robot-dock .robot, .in-world .tutor-empty .robot { display: none; } /* the robot stands in the world instead */
 .in-world .tutor-empty { min-height: 0; padding-top: 18vh; }
 .scene-chip { display: inline-block; margin: 0 0 10px; padding: 6px 14px; border-radius: 99px; font-weight: 700; font-size: 14px;
   background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); }
