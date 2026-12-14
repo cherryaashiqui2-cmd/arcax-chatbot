@@ -9,7 +9,10 @@ const part = (g: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, 
   const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.castShadow = true; o.receiveShadow = true; parent.add(o); return o
 }
 
-export function buildAvatar() {
+export type Gender = 'male' | 'female'
+
+/** The rigged body loads on the first setGender call (the stand-in shows until then). */
+export function buildAvatar(gender?: Gender) {
   const group = new THREE.Group(), body = new THREE.Group()
   group.add(body)
   const skin = std('#e7b08a', { roughness: 0.55 }), hoodie = new THREE.MeshPhysicalMaterial({ color: '#7c5cff', roughness: 0.75, sheen: 0.6, sheenColor: new THREE.Color('#c9b8ff') })
@@ -61,35 +64,38 @@ export function buildAvatar() {
     else if (seated) { l.rotation.set(-0.9, 0, -0.2); r.rotation.set(-0.9, 0, 0.2) }
     else { l.rotation.set(S(t * 0.9) * 0.08, 0, -0.12); r.rotation.set(-S(t * 0.9) * 0.08, 0, 0.12) }
   }
-  // Swap the stand-in for the rigged CC0 character once it has loaded; on failure the stand-in simply stays.
-  loadHuman().then(h => {
+  // Swap the stand-in for the rigged CC0 character once it has loaded; on failure the stand-in (or the previous body) stays.
+  let want: Gender | null = null, shown: THREE.Object3D | null = null
+  const setGender = (g: Gender) => { if (g !== want) { want = g; loadHuman(g).then(h => { if (want === g) wear(h) }).catch(() => {}) } }
+  const p = new THREE.Vector3()
+  const wear = (h: Awaited<ReturnType<typeof loadHuman>>) => {
     body.visible = false
-    group.add(h.root)
+    if (shown) group.remove(shown)
+    group.add(shown = h.root)
     group.add(helmet); helmet.scale.setScalar(1.6) // the rigged character's head is larger than the stand-in's
-    const p = new THREE.Vector3()
     real = (dt, mood, seated) => {
       h.update(dt, mood, seated)
       if (!helmet.visible) return
       if (h.head) { group.updateWorldMatrix(true, true); group.worldToLocal(h.head.getWorldPosition(p)); helmet.position.set(p.x, p.y + 0.25, p.z) } // follow the head bone
       else helmet.position.set(0, h.headY, 0)
     }
-  }).catch(() => {})
-  return { group, update, helmet }
+  }
+  if (gender) setGender(gender)
+  return { group, update, helmet, setGender }
 }
 
 /** Quaternius "Ultimate Animated Character" (CC0): skinned glTF with Idle / Victory / SitDown clips. */
-let human: Promise<GLTF> | null = null
-/** The shared CC0 character, loaded once; userData.k / userData.minY normalise it to ~1.85 units tall standing on y=0. */
-export function humanGltf() {
-  human ??= new GLTFLoader().loadAsync((import.meta.env?.BASE_URL ?? '/') + 'world/models/human/Casual2_Female.glb').then(g => {
+const humans: Partial<Record<Gender, Promise<GLTF>>> = {}
+/** The shared CC0 character per gender, loaded once each; userData.k / userData.minY normalise it to ~1.85 units tall standing on y=0. */
+export function humanGltf(gender: Gender = 'female') {
+  return humans[gender] ??= new GLTFLoader().loadAsync((import.meta.env?.BASE_URL ?? '/') + `world/models/human/Casual2_${gender === 'male' ? 'Male' : 'Female'}.glb`).then(g => {
     const box = new THREE.Box3().setFromObject(g.scene)
     g.userData = { k: 1.85 / (box.max.y - box.min.y), minY: box.min.y }
     return g
   })
-  return human
 }
-function loadHuman() {
-  return humanGltf().then(g => {
+function loadHuman(gender: Gender) {
+  return humanGltf(gender).then(g => {
     const root = g.scene, k = g.userData.k as number
     root.scale.setScalar(k)
     root.position.y = -g.userData.minY * k

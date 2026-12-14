@@ -2,10 +2,10 @@ import { DurableObject } from 'cloudflare:workers'
 
 // A live 3D classroom per region ("server"): who is online, raised hands, reactions and quick phrases.
 // Students may be children talking to strangers, so there is no free text or voice: only the fixed set below.
-import { classMessage, MAX_IN_CLASS, type State } from './class-core'
+import { classMessage, MAX_IN_CLASS, type Gender, type State } from './class-core'
 export { SERVERS, type Server } from './class-core'
 
-type Seat = { id: string; name: string; state: State; last: number }
+type Seat = { id: string; name: string; state: State; last: number; gender: Gender }
 const MIN_GAP_MS = 700 // per student: at most ~1 message a second
 
 export class ClassRoom extends DurableObject {
@@ -15,7 +15,8 @@ export class ClassRoom extends DurableObject {
     if (this.ctx.getWebSockets().length >= MAX_IN_CLASS) return new Response('This class is full. Try the other server.', { status: 503 })
     const { 0: client, 1: server } = new WebSocketPair()
     // a random id per visit: classmates never learn anything but the username shown on the name tag
-    const seat: Seat = { id: crypto.randomUUID().slice(0, 8), name, state: 'idle', last: 0 }
+    const g = request.headers.get('x-class-gender')
+    const seat: Seat = { id: crypto.randomUUID().slice(0, 8), name, state: 'idle', last: 0, gender: g === 'male' || g === 'female' ? g : null }
     this.ctx.acceptWebSocket(server)
     server.serializeAttachment(seat)
     server.send(JSON.stringify({ t: 'you', id: seat.id, server: request.headers.get('x-class-server') === 'india' ? 'india' : 'west' }))
@@ -42,7 +43,7 @@ export class ClassRoom extends DurableObject {
 
   private roster(gone?: WebSocket) {
     const members = this.ctx.getWebSockets().filter(w => w !== gone).map(w => w.deserializeAttachment() as Seat)
-      .map(({ id, name, state }) => ({ id, name, state }))
+      .map(({ id, name, state, gender }) => ({ id, name, state, gender }))
     this.broadcast({ t: 'roster', members }, gone)
   }
   private broadcast(msg: unknown, skip?: WebSocket) {

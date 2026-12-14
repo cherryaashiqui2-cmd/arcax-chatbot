@@ -10,6 +10,7 @@ export const SAYINGS: Record<string, string> = {
 const STATES = ['idle', 'hand', 'talking'] as const
 export type State = (typeof STATES)[number]
 export const MAX_IN_CLASS = 60
+export type Gender = 'male' | 'female' | null // picks the classmate's 3D character (from their own profile, if they chose one)
 
 /** Validates one message from a student. Returns what to apply, or null to ignore it. */
 export function classMessage(raw: unknown): { state: State } | { say: string } | null {

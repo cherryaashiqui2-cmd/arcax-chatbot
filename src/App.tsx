@@ -418,7 +418,7 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
           <Suspense fallback={null}>
             <World className="world-bg" env={worldScene?.env ?? 'classroom'} robotState={atBoard ? 'drawing' : robotState}
               trip={trip && trip.scene.travel !== 'none' ? { kind: trip.scene.travel, to: trip.scene.to, label: trip.scene.label, forward: trip.scene.forward } : null}
-              tripId={trip?.id ?? 0} classmates={inClass ? klass.members : undefined} bubbles={klass.bubbles.filter(b => b.id !== 'me')} />
+              tripId={trip?.id ?? 0} classmates={inClass ? klass.members : undefined} bubbles={klass.bubbles.filter(b => b.id !== 'me')} gender={profile?.gender} />
           </Suspense>
         )}
         <header className="topbar">

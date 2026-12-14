@@ -11,6 +11,7 @@ export type Engine = {
   setState(s: RobotState): void
   setLookAround(on: boolean): void
   setClassmates(list: Classmate[]): void
+  setGender(g: 'male' | 'female' | null | undefined): void
   bubble(id: string, text: string): void
   startTrip(kind: 'time' | 'place', forward: boolean, ms: number): void
   endTrip(): void
@@ -177,7 +178,7 @@ export function createEngine(host: HTMLElement): Engine {
 
   return {
     setEnv, setState: s => { state = s }, setLookAround: on => { lookOn = on }, startTrip, endTrip,
-    setClassmates: list => mates.set(list), bubble: (id, text) => mates.bubble(id, text),
+    setGender: g => avatar.setGender(g ?? 'female'), setClassmates: list => mates.set(list), bubble: (id, text) => mates.bubble(id, text),
     dispose: () => {
       cancelAnimationFrame(raf)
       document.removeEventListener('visibilitychange', sync)

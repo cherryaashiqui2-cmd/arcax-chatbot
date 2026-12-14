@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 export type ClassServer = 'auto' | 'india' | 'west'
-export type Classmate = { id: string; name: string; state: 'idle' | 'hand' | 'talking' }
+export type Classmate = { id: string; name: string; state: 'idle' | 'hand' | 'talking'; gender?: 'male' | 'female' | null }
 export type Bubble = { id: string; text: string; key: number }
 // Same keys as the server's fixed phrases (worker/class-core.ts): nothing else can be sent.
 export const REACTIONS = ['wave', 'like', 'clap', 'laugh', 'think', 'love', 'party', 'wow'] as const

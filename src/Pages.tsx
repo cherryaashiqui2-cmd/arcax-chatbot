@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { LANGUAGES } from '../shared/chat-core'
-import { CATEGORIES, STYLES, type Category, type Profile } from '../shared/profile'
+import { CATEGORIES, GENDERS, STYLES, type Category, type Profile } from '../shared/profile'
 import Robot from './Robot'
 import { api, type Conversation } from './store'
 import { isStudent, toolsFor, TOOLS, type Tool } from './tools'
@@ -65,6 +65,8 @@ export function ProfileForm({ initial, onSaved, onCancel, welcome }: {
         <label>Preferred language<select value={p.language ?? ''} onChange={set('language')}>
           <option value="">Same as I write</option>{LANGUAGES.filter(l => l.code).map(l => <option key={l.name}>{l.name}</option>)}</select></label>
         <label>Answer style<select value={p.style ?? ''} onChange={set('style')}>{STYLES.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label>
+        <label>Gender (for your 3D character)<select value={p.gender ?? ''} onChange={set('gender')}>
+          <option value="">Prefer not to say</option>{GENDERS.map(g => <option key={g.id} value={g.id}>{g.label}</option>)}</select></label>
       </div>
       <label>Anything I should always keep in mind? (optional)
         <textarea value={p.requirements ?? ''} onChange={set('requirements')} maxLength={400} rows={2} placeholder="e.g. I learn best with examples; explain in short points" /></label>
@@ -89,7 +91,7 @@ export function ProfileCard({ profile, onEdit }: { profile: Profile | null; onEd
   const rows: [string, string | undefined][] = [
     ['Category', c && `${c.icon} ${c.label}`], ['Class', profile.grade], ['Board', profile.board], ['Subjects', profile.subjects],
     [profile.category === 'business' ? 'Business' : 'Work', profile.profession], ['Field', profile.field], ['Goals', profile.goals],
-    ['Language', profile.language], ['Style', STYLES.find(s => s.id === profile.style)?.label], ['Keep in mind', profile.requirements],
+    ['Language', profile.language], ['Style', STYLES.find(s => s.id === profile.style)?.label], ['Gender', GENDERS.find(g => g.id === profile.gender)?.label], ['Keep in mind', profile.requirements],
   ]
   return (
     <div className="card profile-card">

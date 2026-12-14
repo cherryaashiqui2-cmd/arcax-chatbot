@@ -112,6 +112,8 @@ export default {
         : (request as { cf?: { country?: string } }).cf?.country === 'IN' ? 'india' : 'west'
       const room = env.CLASSES.get(env.CLASSES.idFromName(server), { locationHint: SERVERS[server] })
       const headers = new Headers(request.headers); headers.set('x-class-name', user.username); headers.set('x-class-server', server)
+      headers.delete('x-class-gender') // only the server sets these
+      const gender = (await user.store.profile())?.gender; if (gender) headers.set('x-class-gender', gender)
       return room.fetch(new Request(request.url, { headers }))
     }
     if (pathname === '/api/image' && method === 'GET') {

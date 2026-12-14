@@ -145,6 +145,8 @@ test('profile: cleaned, and turned into prompt context that adapts the chat styl
   const { WORK_PROMPT } = await import('../shared/chat-core.ts')
   assert.equal(cleanProfile({ name: '', category: 'student' }), null)
   assert.equal(cleanProfile({ name: 'Riya', category: 'hacker' }), null)
+  assert.equal(cleanProfile({ name: 'Riya', category: 'student', gender: 'female' })?.gender, 'female')
+  assert.equal(cleanProfile({ name: 'Riya', category: 'student', gender: 'robot' })?.gender, undefined)
   const p = cleanProfile({ name: '  Riya  ', category: 'student', grade: 'Class 10', board: 'CBSE', style: 'simple', language: 'Hindi',
     goals: 'x'.repeat(900), role: 'admin', language2: 1 })!
   assert.deepEqual(Object.keys(p).sort(), ['board', 'category', 'goals', 'grade', 'language', 'name', 'style'])

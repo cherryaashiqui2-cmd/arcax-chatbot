@@ -19,6 +19,8 @@ export const STYLES = [
   { id: 'concise', label: 'Short & to the point', prompt: 'brief answers, bullet points, no filler' },
 ] as const
 export type Style = (typeof STYLES)[number]['id']
+export const GENDERS = [{ id: 'female', label: 'Female' }, { id: 'male', label: 'Male' }] as const
+export type Gender = (typeof GENDERS)[number]['id']
 
 export interface Profile {
   name: string
@@ -32,6 +34,7 @@ export interface Profile {
   language?: string // a LANGUAGES name
   style?: Style
   requirements?: string // anything else XPLNR should always keep in mind
+  gender?: Gender // picks the 3D World character (optional)
 }
 
 const LIMITS: Record<string, number> = { name: 40, grade: 30, board: 40, subjects: 160, profession: 80, field: 80, goals: 400, requirements: 400 }
@@ -52,6 +55,8 @@ export function cleanProfile(raw: unknown): Profile | null {
   if (language) p.language = language
   const style = STYLES.find(s => s.id === r.style)?.id
   if (style) p.style = style
+  const gender = GENDERS.find(g => g.id === r.gender)?.id
+  if (gender) p.gender = gender
   return p
 }
 

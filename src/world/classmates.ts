@@ -1,9 +1,10 @@
 // Live classmates in the classroom: seated clones of the CC0 character with name tags, raised hands and reaction bubbles.
 import { THREE } from './kit'
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
-import { humanGltf, buildAvatar } from './cast'
+import { humanGltf, buildAvatar, type Gender } from './cast'
+import type { GLTF } from 'three/addons/loaders/GLTFLoader.js'
 
-export type Classmate = { id: string; name: string; state: 'idle' | 'hand' | 'talking' }
+export type Classmate = { id: string; name: string; state: 'idle' | 'hand' | 'talking'; gender?: Gender | null }
 const MAX = 12, BUBBLE_S = 3.5
 const SHIRTS = ['#7c5cff', '#22a6b3', '#e17055', '#00b894', '#fdcb6e', '#0984e3', '#d63031', '#e84393', '#2d3436', '#55efc4', '#a29bfe', '#fab1a0']
 const SKINS = ['#f3d2b5', '#e8b98f', '#d9a07c', '#c68642', '#b07448', '#a0673d', '#8d5524', '#6f4325'] // light to deep, incl. typical Indian tones
@@ -30,22 +31,23 @@ function label(text: string, bubble: boolean) {
 const freeSprite = (s: THREE.Sprite) => { s.removeFromParent(); s.material.map?.dispose(); s.material.dispose() }
 
 type Seat = {
-  id: string; state: Classmate['state']; wrap: THREE.Group; tag: THREE.Sprite; phase: number
+  id: string; gender: Gender; state: Classmate['state']; wrap: THREE.Group; tag: THREE.Sprite; phase: number
   mixer?: THREE.AnimationMixer; head?: THREE.Object3D; torso?: THREE.Object3D; arm?: THREE.Object3D; fore?: THREE.Object3D; fist?: THREE.Object3D
   bubble?: { s: THREE.Sprite; age: number }; mats: THREE.Material[]
 }
 
 export function createClassmates(lowEnd: boolean) {
   const group = new THREE.Group()
-  let seats: [number, number][] = [], gltf: Awaited<ReturnType<typeof humanGltf>> | null = null, failed = false
+  let seats: [number, number][] = []
   const bySeat: (Seat | null)[] = Array(MAX).fill(null)
   let roster: Classmate[] = [], more: THREE.Sprite | null = null, acc = 0
-  humanGltf().then(g => { gltf = g; rebuild() }).catch(() => { failed = true; rebuild() })
+  const models: Partial<Record<Gender, GLTF | 'loading' | 'failed'>> = {} // each body loads on first use
 
   const body = (s: Seat) => {
-    const h = hash(s.id)
-    if (!gltf) {
-      if (!failed) return
+    const h = hash(s.id), gltf = models[s.gender]
+    if (!gltf) { models[s.gender] = 'loading'; humanGltf(s.gender).then(g => { models[s.gender] = g }, () => { models[s.gender] = 'failed' }).then(rebuild); return }
+    if (gltf === 'loading') return
+    if (gltf === 'failed') {
       const a = buildAvatar() // stand-in; its own model upgrade also fails, so it stays simple
       a.update(0, 'idle', true); a.group.scale.setScalar(0.9); s.wrap.add(a.group); return
     }
@@ -81,13 +83,15 @@ export function createClassmates(lowEnd: boolean) {
     const ids = new Set(roster.map(c => c.id))
     bySeat.forEach((s, i) => { if (s && !ids.has(s.id)) { drop(s); bySeat[i] = null } })
     for (const c of roster) {
+      const gender: Gender = c.gender ?? (hash(c.id) & 1 ? 'male' : 'female')
       let s = bySeat.find(x => x?.id === c.id)
+      if (s && s.gender !== gender) { drop(s); bySeat[bySeat.indexOf(s)] = null; s = undefined } // re-seat with the new body
       if (!s) {
         const start = hash(c.id) % MAX
         let i = -1
         for (let k = 0; k < MAX; k++) if (!bySeat[(start + k) % MAX]) { i = (start + k) % MAX; break }
         if (i < 0 || !seats[i]) continue // full: counted in "+N more"
-        s = { id: c.id, state: c.state, wrap: new THREE.Group(), tag: label(c.name.slice(0, 20), false), phase: (hash(c.id) % 1000) / 100, mats: [] }
+        s = { id: c.id, gender, state: c.state, wrap: new THREE.Group(), tag: label(c.name.slice(0, 20), false), phase: (hash(c.id) % 1000) / 100, mats: [] }
         s.wrap.position.set(seats[i][0], 0, seats[i][1]); s.wrap.rotation.y = Math.PI
         s.tag.position.set(0, 1.9, 0); s.wrap.add(s.tag)
         group.add(s.wrap); bySeat[i] = s
