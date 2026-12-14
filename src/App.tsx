@@ -77,6 +77,8 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
     return () => { window.removeEventListener('xplnr-react', on); clearTimeout(t) }
   }, [])
   const recRef = useRef<Recognition | null>(null)
+  const micSent = useRef(false), handsFree = useRef(false)
+  const micRef = useRef<(auto?: boolean) => void>(() => {})
   const [speaking, setSpeaking] = useState<string | null>(null) // `${conversationId}:${messageIndex}`
   const [voiceCount, setVoiceCount] = useState(0) // voices load asynchronously; re-render the Settings list when they arrive
   const [activeId, setActiveId] = useState<string | null>(null)
@@ -172,7 +174,10 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
     setStream({ id, text: '' })
     const key = `${id}:${history.length}`
     const reader = ((convMode === 'tutor' && tutorVoice) || convMode === 'world') && speechSupported // the 3D World always talks
-      ? { ...liveReader(langCode, voiceName, () => setSpeaking(s => (s === key ? null : s))), id }
+      ? { ...liveReader(langCode, voiceName, () => {
+        setSpeaking(s => (s === key ? null : s))
+        if (convMode === 'world' && handsFree.current && !abortRef.current) setTimeout(() => micRef.current(true), 350) // listen for the answer, like a real conversation
+      }), id }
       : null
     readerRef.current = reader
     if (reader) {
@@ -220,6 +225,7 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
   function send(text: string, opts?: { mode: Mode; title?: string }) {
     text = text.trim() || (attach.images?.length ? 'Explain this picture.' : attach.files?.length ? 'Explain this file.' : '')
     if (!text || busy || attachNote === 'Reading…') return
+    handsFree.current = micSent.current; micSent.current = false // spoken questions get a hands-free conversation in the 3D World
     const msg: Message = { role: 'user', content: text.slice(0, MAX_INPUT), ...attach, imageCount: attach.images?.length }
     setAttach({}); setAttachNote(null)
     const convMode = opts?.mode ?? mode
@@ -283,8 +289,9 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
   }
 
   /** Voice typing into the message box; in the Live Tutor the answer is sent when you stop talking. */
-  function toggleMic() {
-    if (listening) { recRef.current?.stop(); return }
+  micRef.current = toggleMic
+  function toggleMic(auto = false) {
+    if (listening || (auto && recRef.current)) { if (!auto) recRef.current?.stop(); return }
     if (!SpeechRec) return
     stopSpeaking()
     const rec = new SpeechRec()
@@ -297,14 +304,14 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
       heard = Array.from(e.results, r => r[0].transcript).join('')
       setInput(before + heard)
     }
-    rec.onerror = e => setAttachNote(e.error === 'not-allowed' ? 'Microphone access was blocked. Allow it in your browser settings.' : e.error === 'no-speech' ? null : `Voice input error: ${e.error}`)
+    rec.onerror = e => !auto && setAttachNote(e.error === 'not-allowed' ? 'Microphone access was blocked. Allow it in your browser settings.' : e.error === 'no-speech' ? null : `Voice input error: ${e.error}`)
     rec.onend = () => {
       setListening(false); recRef.current = null
-      if (mode !== 'chat' && heard.trim()) send(before + heard)
+      if (mode !== 'chat' && heard.trim()) { micSent.current = true; send(before + heard) }
     }
     recRef.current = rec
     setListening(true)
-    rec.start()
+    try { rec.start() } catch { setListening(false); recRef.current = null } // auto-listen can be refused without a tap (some browsers)
   }
 
   function remove(id: string) {
@@ -529,7 +536,7 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
             <input ref={fileRef} type="file" accept={ACCEPT} multiple hidden onChange={e => void pickFiles(e.target.files)} />
             <button type="button" className="attach" aria-label="Add photos or files" title="Add photos or files" onClick={() => fileRef.current?.click()}>＋</button>
             {SpeechRec && <button type="button" className={`mic ${listening ? 'on' : ''}`} aria-label={listening ? 'Stop voice typing' : 'Speak your message'}
-              title={listening ? 'Listening… tap to stop' : 'Speak'} aria-pressed={listening} onClick={toggleMic}>{listening ? '⏺' : '🎙️'}</button>}
+              title={listening ? 'Listening… tap to stop' : 'Speak'} aria-pressed={listening} onClick={() => toggleMic()}>{listening ? '⏺' : '🎙️'}</button>}
             <textarea
               ref={inputRef}
               value={input}

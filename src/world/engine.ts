@@ -25,6 +25,8 @@ function disposeScene(scene: THREE.Scene) {
     }
   })
   if (scene.environment) scene.environment.dispose()
+  if (scene.background instanceof THREE.Texture) scene.background.dispose()
+  scene.userData.dead = true // late HDRI loads check this
 }
 
 export function createEngine(host: HTMLElement): Engine {
@@ -34,7 +36,7 @@ export function createEngine(host: HTMLElement): Engine {
   renderer.outputColorSpace = THREE.SRGBColorSpace
   renderer.toneMapping = THREE.ACESFilmicToneMapping
   renderer.shadowMap.enabled = true
-  renderer.shadowMap.type = THREE.PCFShadowMap
+  renderer.shadowMap.type = THREE.PCFShadowMap // soft-filtered PCF (PCFSoft was folded into it in r18x)
   const canvas = renderer.domElement
   canvas.className = 'world-canvas'
   host.appendChild(canvas)

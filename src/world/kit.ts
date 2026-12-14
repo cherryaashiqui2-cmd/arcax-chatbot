@@ -212,7 +212,8 @@ export function scatter(r: () => number, n: number, rMin: number, rMax: number, 
 
 // ---------- terrain ----------
 export type Height = (x: number, z: number) => number
-export function terrain(height: Height, color: (h: number, slope: number, x: number, z: number) => THREE.Color, o: { size?: number; seg?: number; bump?: THREE.Texture; map?: THREE.Texture; rough?: number } = {}) {
+const white = new THREE.Color(1, 1, 1)
+export function terrain(height: Height, color: (h: number, slope: number, x: number, z: number) => THREE.Color, o: { size?: number; seg?: number; bump?: THREE.Texture; map?: THREE.Texture; rough?: number; tex?: TexName; texSize?: number } = {}) {
   const size = o.size ?? 700, seg = o.seg ?? 160
   const geo = new THREE.PlaneGeometry(size, size, seg, seg).rotateX(-Math.PI / 2).translate(EYE.x, 0, EYE.z)
   const p = geo.attributes.position, col = new Float32Array(p.count * 3)
@@ -221,10 +222,11 @@ export function terrain(height: Height, color: (h: number, slope: number, x: num
   const nrm = geo.attributes.normal
   for (let i = 0; i < p.count; i++) {
     const c = color(p.getY(i), 1 - nrm.getY(i), p.getX(i), p.getZ(i))
+    if (o.tex) c.lerp(white, 0.55) // the photo texture carries the colour; vertex colour only tints (rock, snow, height)
     col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b
   }
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3))
-  const m = new THREE.Mesh(geo, vcMat({ roughness: o.rough ?? 0.95, ...(o.map && { map: o.map }), ...(o.bump && { bumpMap: o.bump, bumpScale: 1.2 }) }))
+  const m = new THREE.Mesh(geo, vcMat(o.tex ? pbr(o.tex, size / (o.texSize ?? 4)) : { roughness: o.rough ?? 0.95, ...(o.map && { map: o.map }), ...(o.bump && { bumpMap: o.bump, bumpScale: 1.2 }) }))
   m.receiveShadow = true
   return m
 }
@@ -298,4 +300,50 @@ export function model(name: ModelName, height: number): Promise<THREE.Object3D> 
 export function place(parent: THREE.Object3D, name: ModelName, height: number, items: number[][]) {
   for (const [x, y, z, ry = 0, h = height] of items)
     model(name, h).then(o => { o.position.set(x, y, z); o.rotation.y = ry; parent.add(o) }).catch(() => {}) // decorative: ignore failed loads
+}
+
+// ---------- CC0 HDRI skies (public/world/hdri, Poly Haven): 1k .hdr lights the scene, a 2k LDR .jpg is the visible sky ----------
+// sun/fog/scale were measured from the 2k HDR when the jpg was made (see LICENSES.md).
+const SKIES = {
+  cloudy: { file: 'kloofendal_48d_partly_cloudy_puresky', sun: [0.555, 0.742, 0.377], fog: [0.4463, 0.4791, 0.582], scale: 0.6531 },
+  overcast: { file: 'kloofendal_overcast_puresky', sun: [0.801, 0.393, 0.452], fog: [0.6949, 0.7415, 0.8332], scale: 0.3664 },
+  clear: { file: 'syferfontein_18d_clear_puresky', sun: [0.768, 0.315, 0.557], fog: [0.5251, 0.6066, 0.6056], scale: 1.1707 },
+} as const
+export type SkyName = keyof typeof SKIES
+const worldBase = (import.meta.env?.BASE_URL ?? '/') + 'world/'
+/** Swaps the procedural sky for a photographed one once it loads. sunAz: where the sun should sit (atan2(x, z); the camera looks at az = π). */
+export function hdriSky(scene: THREE.Scene, pmrem: THREE.PMREMGenerator, name: SkyName, sunAz: number, sun: THREE.DirectionalLight, o: { fog?: number; bg?: number } = {}) {
+  const s = SKIES[name], turn = sunAz - Math.atan2(s.sun[0], s.sun[2])
+  const dir = new THREE.Vector3(...s.sun).applyAxisAngle(new THREE.Vector3(0, 1, 0), turn)
+  sun.position.copy(CAST).addScaledVector(dir, 40) // match the light to the photo's sun right away
+  Promise.all([
+    import('three/addons/loaders/HDRLoader.js').then(m => new m.HDRLoader().loadAsync(`${worldBase}hdri/${s.file}_1k.hdr`)),
+    new THREE.TextureLoader().loadAsync(`${worldBase}hdri/${s.file}.jpg`),
+  ]).then(([hdr, bg]) => {
+    if (scene.userData.dead) { hdr.dispose(); bg.dispose(); return }
+    hdr.mapping = THREE.EquirectangularReflectionMapping
+    const env = pmrem.fromEquirectangular(hdr).texture
+    hdr.dispose()
+    scene.environment?.dispose()
+    scene.environment = env
+    bg.mapping = THREE.EquirectangularReflectionMapping; bg.colorSpace = THREE.SRGBColorSpace
+    scene.background = bg
+    scene.backgroundIntensity = (o.bg ?? 1) / s.scale // undo the jpg's exposure so sky, fog and lighting agree
+    scene.backgroundRotation.set(0, turn, 0); scene.environmentRotation.set(0, turn, 0)
+    scene.children.filter(c => c instanceof Sky).forEach(c => { scene.remove(c); (c as Sky).geometry.dispose(); (c as Sky).material.dispose() })
+    if (scene.fog) scene.fog.color.setRGB(s.fog[0], s.fog[1], s.fog[2]).multiplyScalar(o.fog ?? 1)
+  }).catch(() => {}) // keep the procedural sky
+}
+
+// ---------- CC0 PBR textures (public/world/tex, Poly Haven 1k: colour, GL normal, roughness) ----------
+export type TexName = 'aerial_sand' | 'leafy_grass' | 'forest_floor' | 'large_sandstone_blocks' | 'castle_brick_07' | 'brick_wall_02' | 'laminate_floor_02' | 'asphalt_02' | 'cobblestone_01'
+const texLoader = new THREE.TextureLoader()
+export function pbr(name: TexName, rx: number, ry = rx): THREE.MeshStandardMaterialParameters {
+  const t = (f: string, color: boolean) => {
+    const x = texLoader.load(`${worldBase}tex/${name}/${f}.jpg`)
+    x.wrapS = x.wrapT = THREE.RepeatWrapping; x.repeat.set(rx, ry); x.anisotropy = 8
+    if (color) x.colorSpace = THREE.SRGBColorSpace
+    return x
+  }
+  return { map: t('diff', true), normalMap: t('nor', false), roughnessMap: t('rough', false), roughness: 1 }
 }

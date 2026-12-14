@@ -1,8 +1,8 @@
 // The 14 learning environments. Each builds a full 360° scene around the stage (CAST) and camera (EYE).
 import {
-  THREE, CAST, EYE, rng, fbm, noise, smooth, away, canvasTex, grainTex, blocksTex, plankTex, facadeTex, glowTex, puffTex, planetTex,
+  THREE, CAST, EYE, rng, fbm, noise, smooth, away, canvasTex, grainTex, plankTex, facadeTex, glowTex, puffTex, planetTex,
   paint, lumpy, at, merge, vcMat, pineGeo, leafyGeo, palmGeo, cactusGeo, rockGeo, bushGeo, instances, scatter, terrain, buildings,
-  sky, sunLight, place, hsl, type Height,
+  sky, sunLight, place, hsl, hdriSky, pbr, type Height, type SkyName,
 } from './kit'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { Water } from 'three/addons/objects/Water.js'
@@ -20,7 +20,7 @@ const meshAt = (g: THREE.BufferGeometry, m: THREE.Material, x: number, y: number
   const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.castShadow = shadow; o.receiveShadow = true; return o
 }
 
-type Out = { elev: number; azim: number; turbidity?: number; rayleigh?: number; mie?: number; mieG?: number; fog: string; density: number; sun: string; sunI: number; hemi: [string, string, number]; envI?: number }
+type Out = { elev: number; azim: number; turbidity?: number; rayleigh?: number; mie?: number; mieG?: number; fog: string; density: number; sun: string; sunI: number; hemi: [string, string, number]; envI?: number; hdri?: [SkyName, number, number?] }
 function outdoor(ctx: Ctx, o: Out) {
   const scene = new THREE.Scene()
   const s = sky(ctx.pmrem, o.elev, o.azim, o)
@@ -30,6 +30,7 @@ function outdoor(ctx: Ctx, o: Out) {
   scene.fog = new THREE.FogExp2(o.fog, o.density)
   const sun = sunLight(s.sun, o.sun, o.sunI)
   scene.add(sun, sun.target, new THREE.HemisphereLight(o.hemi[0], o.hemi[1], o.hemi[2]))
+  if (o.hdri) hdriSky(scene, ctx.pmrem, o.hdri[0], o.hdri[1], sun, { fog: o.hdri[2] })
   return { scene, sun: s.sun }
 }
 function indoor(ctx: Ctx, bg: string, envI = 0.6) {
@@ -47,11 +48,11 @@ function forestOf(scene: THREE.Scene, r: () => number, h: Height, n: number, rMi
 
 // ---------------------------------------------------------------- outdoor eras
 function ancient(ctx: Ctx): EnvBuild {
-  const { scene } = outdoor(ctx, { elev: 5, azim: 215, turbidity: 9, rayleigh: 2.4, mie: 0.008, fog: '#d9a877', density: 0.0035, sun: '#ffb070', sunI: 2.6, hemi: ['#ffd6a8', '#8a5a3a', 0.7] })
+  const { scene } = outdoor(ctx, { elev: 5, azim: 215, turbidity: 9, rayleigh: 2.4, mie: 0.008, fog: '#d9a877', density: 0.0035, sun: '#ffb070', sunI: 2.6, hemi: ['#ffd6a8', '#8a5a3a', 0.5], hdri: ['clear', -2.5, 0.8] })
   const r = rng(11)
   const h: Height = (x, z) => away(x, z, 8, 40) * (fbm(x * 0.012, z * 0.012, 3) * 14 + fbm(x * 0.06, z * 0.06, 2) * 1.5)
-  add(scene, terrain(h, (y, sl) => mix('#d8b47c', '#b98a55', y * 0.08 + sl * 2), { bump: grainTex(90) }))
-  const stone = std({ map: blocksTex('#d6b37a', 16, 6, '#a88452', 16, [3, 3]), roughness: 0.9, bumpMap: grainTex(20), bumpScale: 2 })
+  add(scene, terrain(h, (y, sl) => mix('#d8b47c', '#b98a55', y * 0.08 + sl * 2), { tex: 'aerial_sand', texSize: 5 }))
+  const stone = std({ ...pbr('large_sandstone_blocks', 3), color: '#f0dcc0' })
   // the three pyramids (and one behind you), weathered blocks
   for (const [x, z, s] of [[-60, -170, 1], [30, -230, 0.8], [-150, -260, 0.6], [120, 160, 0.7], [-170, 60, 0.45]]) {
     const p = meshAt(new THREE.ConeGeometry(70 * s, 80 * s, 4, 6), stone, x, h(x, z) + 40 * s - 2, z, false)
@@ -75,16 +76,16 @@ function ancient(ctx: Ctx): EnvBuild {
   add(scene, oasis)
   forestOf(scene, r, h, 14, 12, 30, [palmGeo(r, 1.4), palmGeo(r, 1.2)], [0.9, 1.4], (x, z) => Math.hypot(x - 22, z - 14) < 14)
   forestOf(scene, r, h, 40, 20, 160, [rockGeo(1, 1, '#b89466'), rockGeo(2, 1.4, '#a5805a')], [0.4, 1.6])
-  return { scene, exposure: 0.55 }
+  return { scene, exposure: 0.42 }
 }
 
 function medieval(ctx: Ctx): EnvBuild {
-  const { scene } = outdoor(ctx, { elev: 28, azim: 150, turbidity: 4, rayleigh: 1.2, fog: '#b8c8d8', density: 0.0035, sun: '#fff1d6', sunI: 3, hemi: ['#cfe3ff', '#4d6a35', 0.8] })
+  const { scene } = outdoor(ctx, { elev: 28, azim: 150, turbidity: 4, rayleigh: 1.2, fog: '#b8c8d8', density: 0.0035, sun: '#fff1d6', sunI: 3, hemi: ['#cfe3ff', '#4d6a35', 0.5], hdri: ['cloudy', -0.7] })
   const r = rng(21)
   const hill = (x: number, z: number) => 16 * Math.exp(-((x + 45) ** 2 + (z + 120) ** 2) / 2500)
   const h: Height = (x, z) => away(x, z, 8, 30) * (fbm(x * 0.01, z * 0.01, 4) * 18 + 4) + hill(x, z)
-  add(scene, terrain(h, (y, sl, x, z) => mix('#4f7a2e', '#33591f', 0.5 + fbm(x * 0.05, z * 0.05, 2) * 1.5).lerp(C('#7c7262'), smooth(0.25, 0.5, sl)).lerp(C('#8a9a5a'), y > 16 ? 0.2 : 0), { bump: grainTex(120) }))
-  const stone = std({ map: blocksTex('#9a948a', 12, 5, '#6e695f', 22, [4, 2]), roughness: 0.92, bumpMap: grainTex(10), bumpScale: 3 })
+  add(scene, terrain(h, (y, sl, x, z) => mix('#4f7a2e', '#33591f', 0.5 + fbm(x * 0.05, z * 0.05, 2) * 1.5).lerp(C('#7c7262'), smooth(0.25, 0.5, sl)).lerp(C('#8a9a5a'), y > 16 ? 0.2 : 0), { tex: 'leafy_grass', texSize: 3 }))
+  const stone = std(pbr('castle_brick_07', 4, 2))
   const roof = std({ color: '#3b4a78', roughness: 0.7 }), cx = -45, cz = -120, cy = h(cx, cz) - 1
   const castle = new THREE.Group(); castle.position.set(cx, cy, cz); add(scene, castle, true)
   const merlon: number[][] = []
@@ -136,11 +137,11 @@ function smoke(scene: THREE.Scene, sources: number[][], color: string, n = 14, r
 }
 
 function industrial(ctx: Ctx): EnvBuild {
-  const { scene } = outdoor(ctx, { elev: 18, azim: 210, turbidity: 18, rayleigh: 0.4, mie: 0.02, mieG: 0.6, fog: '#8f8c86', density: 0.011, sun: '#e8dccb', sunI: 1.6, hemi: ['#b9b4aa', '#4a4038', 1.1], envI: 0.7 })
+  const { scene } = outdoor(ctx, { elev: 18, azim: 210, turbidity: 18, rayleigh: 0.4, mie: 0.02, mieG: 0.6, fog: '#8f8c86', density: 0.011, sun: '#e8dccb', sunI: 1.6, hemi: ['#b9b4aa', '#4a4038', 0.7], envI: 0.7, hdri: ['overcast', 0.5] })
   const r = rng(31)
   const h: Height = (x, z) => away(x, z, 10, 40) * fbm(x * 0.02, z * 0.02, 2) * 3
-  add(scene, terrain(h, (_y, _s, x, z) => mix('#9a948c', '#b5aa9c', 0.5 + fbm(x * 0.1, z * 0.1, 2)), { map: blocksTex('#7a736b', 32, 20, '#3d3934', 30, [90, 90]), bump: grainTex(160) }))
-  const brick = std({ map: blocksTex('#8a3f2b', 24, 8, '#5d4b40', 26, [1, 1]), roughness: 0.9, bumpMap: grainTex(8), bumpScale: 2 })
+  add(scene, terrain(h, (_y, _s, x, z) => mix('#9a948c', '#b5aa9c', 0.5 + fbm(x * 0.1, z * 0.1, 2)), { tex: 'cobblestone_01', texSize: 3 }))
+  const brick = std(pbr('brick_wall_02', 1, 4))
   const facade = std({ map: facadeTex('#7c3a28', '#2b2f33', false, 5), roughness: 0.85 })
   const list: { x: number; z: number; w: number; d: number; h: number; ry?: number }[] = []
   for (const [x, z] of scatter(r, 26, 22, 120)) list.push({ x, z, w: 10 + r() * 16, d: 8 + r() * 12, h: 6 + r() * 10, ry: Math.round(r() * 4) * Math.PI / 2 + (r() - 0.5) * 0.2 })
@@ -167,10 +168,10 @@ function industrial(ctx: Ctx): EnvBuild {
 }
 
 function modern(ctx: Ctx): EnvBuild {
-  const { scene } = outdoor(ctx, { elev: 40, azim: 140, turbidity: 3, rayleigh: 1, fog: '#bcd3ea', density: 0.0028, sun: '#fff6e8', sunI: 3.2, hemi: ['#d6e8ff', '#4d6a35', 0.7] })
+  const { scene } = outdoor(ctx, { elev: 40, azim: 140, turbidity: 3, rayleigh: 1, fog: '#bcd3ea', density: 0.0028, sun: '#fff6e8', sunI: 3.2, hemi: ['#d6e8ff', '#4d6a35', 0.5], hdri: ['clear', 0.8] })
   const r = rng(41)
   const h: Height = (x, z) => away(x, z, 12, 50) * fbm(x * 0.02, z * 0.02, 2) * 2
-  add(scene, terrain(h, (_y, _s, x, z) => mix('#5d8f3c', '#4a7a30', 0.5 + fbm(x * 0.08, z * 0.08, 2)), { bump: grainTex(200) }))
+  add(scene, terrain(h, (_y, _s, x, z) => mix('#5d8f3c', '#4a7a30', 0.5 + fbm(x * 0.08, z * 0.08, 2)), { tex: 'leafy_grass', texSize: 3 }))
   const path = canvasTex(64, 512, (g, w, hh, rr) => { g.fillStyle = '#8f897f'; g.fillRect(0, 0, w, hh); for (let i = 0; i < 3000; i++) { g.fillStyle = `rgba(0,0,0,${rr() * 0.1})`; g.fillRect(rr() * w, rr() * hh, 2, 2) } }, { repeat: [1, 8] })
   const pathM = std({ map: path, roughness: 0.95 })
   for (const [ry, len] of [[0.25, 200], [1.6, 200]] as const) { const p = meshAt(new THREE.PlaneGeometry(3, len).rotateX(-Math.PI / 2), pathM, CAST.x - 1, 0.03, 1, false); p.rotation.y = ry; add(scene, p) }
@@ -299,7 +300,7 @@ function space(ctx: Ctx): EnvBuild {
 
 // ---------------------------------------------------------------- nature
 function ocean(ctx: Ctx): EnvBuild {
-  const { scene, sun } = outdoor(ctx, { elev: 9, azim: 175, turbidity: 6, rayleigh: 1.8, mie: 0.005, fog: '#bcd0e2', density: 0.0012, sun: '#ffe2b8', sunI: 2.6, hemi: ['#cfe4ff', '#1d4a66', 0.7] })
+  const { scene, sun } = outdoor(ctx, { elev: 9, azim: 175, turbidity: 6, rayleigh: 1.8, mie: 0.005, fog: '#bcd0e2', density: 0.0012, sun: '#ffe2b8', sunI: 2.6, hemi: ['#cfe4ff', '#1d4a66', 0.5], hdri: ['cloudy', 2.9] })
   const r = rng(71)
   const normals = new THREE.TextureLoader().load((import.meta.env?.BASE_URL ?? '/') + 'world/waternormals.jpg', t => { t.wrapS = t.wrapT = THREE.RepeatWrapping })
   const water = new Water(new THREE.PlaneGeometry(4000, 4000), { textureWidth: 512, textureHeight: 512, waterNormals: normals, sunDirection: sun.clone(), sunColor: 0xffffff, waterColor: 0x0b3c5d, distortionScale: 3.2, fog: true })
@@ -339,10 +340,10 @@ function ocean(ctx: Ctx): EnvBuild {
 }
 
 function forest(ctx: Ctx): EnvBuild {
-  const { scene, sun } = outdoor(ctx, { elev: 22, azim: 120, turbidity: 5, rayleigh: 1.2, fog: '#a9bba4', density: 0.011, sun: '#fff0c8', sunI: 3, hemi: ['#c8e0c0', '#2f4a22', 0.7] })
+  const { scene, sun } = outdoor(ctx, { elev: 22, azim: 120, turbidity: 5, rayleigh: 1.2, fog: '#a9bba4', density: 0.011, sun: '#fff0c8', sunI: 3, hemi: ['#c8e0c0', '#2f4a22', 0.5], hdri: ['cloudy', -0.5] })
   const r = rng(81)
   const h: Height = (x, z) => away(x, z, 8, 30) * fbm(x * 0.03, z * 0.03, 3) * 5
-  add(scene, terrain(h, (_y, _s, x, z) => mix('#3e5a22', '#5c6e2c', 0.5 + fbm(x * 0.12, z * 0.12, 3)).lerp(C('#5a4632'), smooth(0.3, 0.6, noise(x * 0.2, z * 0.2) + 0.3)), { size: 400, bump: grainTex(200) }))
+  add(scene, terrain(h, (_y, _s, x, z) => mix('#3e5a22', '#5c6e2c', 0.5 + fbm(x * 0.12, z * 0.12, 3)).lerp(C('#5a4632'), smooth(0.3, 0.6, noise(x * 0.2, z * 0.2) + 0.3)), { size: 400, tex: 'forest_floor', texSize: 3 }))
   forestOf(scene, r, h, 260, 7, 120, [pineGeo(r, 2.2), leafyGeo(r, 1.9, 0.24), pineGeo(r, 2.6)], [0.8, 1.4])
   forestOf(scene, r, h, 120, 3.5, 40, [bushGeo(r, 1), (() => { const g = merge(Array.from({ length: 7 }, (_, i) => paint(at(new THREE.ConeGeometry(0.12, 0.9, 4).scale(1, 1, 0.2), 0, 0.3, 0, 0.9, i * 0.9), '#3f7a2a', 0.2))); return g })()], [0.6, 1.3])
   forestOf(scene, r, h, 26, 4, 30, [paint(at(new THREE.CylinderGeometry(0.35, 0.4, 5, 10), 0, 0.3, 0, 0, 0, Math.PI / 2), '#4d3a2a', 0.1), rockGeo(12, 0.8, '#6b7060')], [0.6, 1.1])
@@ -363,15 +364,14 @@ function forest(ctx: Ctx): EnvBuild {
 }
 
 function desert(ctx: Ctx): EnvBuild {
-  const { scene } = outdoor(ctx, { elev: 32, azim: 230, turbidity: 10, rayleigh: 1.4, mie: 0.006, fog: '#e6cfa6', density: 0.0028, sun: '#fff0d8', sunI: 2.6, hemi: ['#ffe8c8', '#b07a45', 0.45], envI: 0.5 })
+  const { scene } = outdoor(ctx, { elev: 32, azim: 230, turbidity: 10, rayleigh: 1.4, mie: 0.006, fog: '#e6cfa6', density: 0.0028, sun: '#fff0d8', sunI: 2.6, hemi: ['#ffe8c8', '#b07a45', 0.35], envI: 0.5, hdri: ['clear', 0.7] })
   const r = rng(91)
   const h: Height = (x, z) => {
     const ridge = (u: number) => (0.5 + 0.5 * Math.sin(u)) ** 1.5
     const far = 1 + smooth(30, 220, Math.hypot(x - EYE.x, z - EYE.z)) * 2.5
     return away(x, z, 9, 40) * far * (ridge(x * 0.025 + fbm(x * 0.008, z * 0.008, 2) * 4) ** 1.6 * 6 + ridge(z * 0.04 + x * 0.015) * 2 + fbm(x * 0.01, z * 0.01, 2) * 6)
   }
-  const ripple = canvasTex(256, 256, (g, w, _h, rr) => { g.fillStyle = '#808080'; g.fillRect(0, 0, w, w); for (let y = 0; y < w; y += 6) { g.fillStyle = `rgba(255,255,255,${0.2 + rr() * 0.2})`; g.fillRect(0, y + Math.sin(y) * 2, w, 2) } }, { repeat: [200, 200], color: false })
-  add(scene, terrain(h, (y, sl) => mix('#d09a5c', '#a86d3c', y * 0.03 + sl * 1.5), { bump: ripple, rough: 1 }))
+  add(scene, terrain(h, (y, sl) => mix('#d09a5c', '#a86d3c', y * 0.03 + sl * 1.5), { tex: 'aerial_sand', texSize: 5 }))
   // mesas on the horizon
   const rock = vcMat()
   const mesas: THREE.BufferGeometry[] = []
@@ -380,21 +380,21 @@ function desert(ctx: Ctx): EnvBuild {
   forestOf(scene, r, h, 30, 6, 80, [cactusGeo(r, 1.2), cactusGeo(r, 1.6)], [0.8, 1.3])
   forestOf(scene, r, h, 40, 5, 120, [rockGeo(3, 1, '#a46a45'), rockGeo(4, 1.5, '#8e5a3a')], [0.4, 1.8])
   place(scene, 'rock_07', 0.5, [[5.4, 0, -1.8, 0.4], [-3, 0, -4, 1.6, 0.8]])
-  return { scene, exposure: 0.42 }
+  return { scene, exposure: 0.62 }
 }
 
 function mountains(ctx: Ctx): EnvBuild {
-  const { scene } = outdoor(ctx, { elev: 26, azim: 135, turbidity: 2.5, rayleigh: 1, fog: '#c6d6e6', density: 0.0022, sun: '#fff6ea', sunI: 3.2, hemi: ['#dbe9ff', '#3f5530', 0.7] })
+  const { scene } = outdoor(ctx, { elev: 26, azim: 135, turbidity: 2.5, rayleigh: 1, fog: '#c6d6e6', density: 0.0011, sun: '#fff6ea', sunI: 3.2, hemi: ['#dbe9ff', '#3f5530', 0.5], hdri: ['cloudy', -0.6] })
   const r = rng(101)
   const h: Height = (x, z) => {
     const d = Math.hypot(x - EYE.x, z - EYE.z)
     let ridged = 0, a = 1, f = 0.006
     for (let i = 0; i < 5; i++) { ridged += (1 - Math.abs(noise(x * f, i * 3.3, z * f))) ** 2 * a; a *= 0.5; f *= 2 }
-    return away(x, z, 8, 30) * (fbm(x * 0.02, z * 0.02, 2) * 3 + smooth(160, 420, d) * ridged * 190 + smooth(30, 120, d) * 6 - 2)
+    return away(x, z, 8, 30) * (fbm(x * 0.02, z * 0.02, 2) * 3 + smooth(200, 480, d) * ridged * 170 + smooth(30, 120, d) * 6 - 2)
   }
   add(scene, terrain(h, (y, sl, x, z) => {
     const g = mix('#4f6e35', '#6b7a45', 0.5 + fbm(x * 0.05, z * 0.05, 2))
-    return g.lerp(C('#6d665e'), smooth(0.25, 0.55, sl) * smooth(5, 30, y)).lerp(C('#f4f7fb'), smooth(70, 95, y + fbm(x * 0.05, z * 0.05, 2) * 25) * (1 - smooth(0.6, 0.8, sl)))
+    return g.lerp(C('#6d665e'), smooth(0.25, 0.55, sl) * smooth(5, 30, y)).lerp(C('#f4f7fb'), smooth(55, 80, y + fbm(x * 0.05, z * 0.05, 2) * 25) * (1 - smooth(0.6, 0.8, sl)))
   }, { size: 1100, seg: 240, bump: grainTex(200) }))
   const lake = meshAt(new THREE.CircleGeometry(22, 48).rotateX(-Math.PI / 2), std({ color: '#1f4a63', roughness: 0.02, metalness: 0.9, envMapIntensity: 1.2 }), -14, 0.15, -26, false)
   add(scene, lake)
@@ -405,10 +405,9 @@ function mountains(ctx: Ctx): EnvBuild {
 }
 
 function city(ctx: Ctx): EnvBuild {
-  const { scene } = outdoor(ctx, { elev: 2, azim: 190, turbidity: 8, rayleigh: 3, mie: 0.01, fog: '#6b5f80', density: 0.003, sun: '#ffb27a', sunI: 2, hemi: ['#9aa3d8', '#3a3040', 1.6], envI: 1 })
+  const { scene } = outdoor(ctx, { elev: 2, azim: 190, turbidity: 8, rayleigh: 3, mie: 0.01, fog: '#6b5f80', density: 0.003, sun: '#ffb27a', sunI: 2, hemi: ['#9aa3d8', '#3a3040', 1.2], envI: 1 })
   const r = rng(111)
-  const asphalt = canvasTex(256, 256, (g, w, _h, rr) => { g.fillStyle = '#2d2f33'; g.fillRect(0, 0, w, w); for (let i = 0; i < 6000; i++) { g.fillStyle = `rgba(255,255,255,${rr() * 0.07})`; g.fillRect(rr() * w, rr() * w, 2, 2) } }, { repeat: [120, 120] })
-  add(scene, meshAt(new THREE.PlaneGeometry(800, 800).rotateX(-Math.PI / 2).translate(EYE.x, 0, EYE.z), std({ map: asphalt, roughness: 0.55, metalness: 0.1 }), 0, 0, 0, false))
+  add(scene, meshAt(new THREE.PlaneGeometry(800, 800).rotateX(-Math.PI / 2).translate(EYE.x, 0, EYE.z), std(pbr('asphalt_02', 200)), 0, 0, 0, false))
   // sidewalk the cast stands on, road in front, lane markings
   add(scene, meshAt(new THREE.BoxGeometry(200, 0.2, 6), std({ color: '#8d8a85', roughness: 0.9, bumpMap: grainTex(60) }), 0, 0.1, 0.5))
   const dash: number[][] = []
@@ -467,7 +466,7 @@ function classroom(ctx: Ctx): EnvBuild {
   const scene = indoor(ctx, '#e8e4dc', 0.7)
   const r = rng(121)
   const wall = std({ color: '#efe7da', roughness: 0.9, bumpMap: grainTex(30), bumpScale: 0.6 })
-  const { cx, cz } = room(scene, 22, 18, 4.2, std({ map: plankTex('#a5754a', [11, 9]), roughness: 0.55 }), wall, std({ color: '#f7f4ee', roughness: 1 }))
+  const { cx, cz } = room(scene, 22, 18, 4.2, std({ ...pbr('laminate_floor_02', 6, 5), roughness: 0.6 }), wall, std({ color: '#f7f4ee', roughness: 1 }))
   ceilingLights(scene, cx, cz, 4.2, 3, 3, 5, 5)
   scene.add(new THREE.HemisphereLight('#ffffff', '#b89a7a', 0.8))
   const sun = sunLight(new THREE.Vector3(-1, 0.8, 0.4), '#fff1d6', 2.2, 10)

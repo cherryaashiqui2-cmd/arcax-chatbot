@@ -9,3 +9,12 @@ All files here are free to use with no attribution required.
 | waternormals.jpg | three.js examples/textures (https://github.com/mrdoob/three.js) | MIT, (c) three.js authors |
 
 Everything else in the world (terrain, sky, trees, buildings, pods, avatar, robot) is generated procedurally in src/world/.
+
+## HDRI skies (public/world/hdri) — Poly Haven, CC0 1.0
+Each sky ships as the original 1k `.hdr` (image-based lighting) plus a 2k `.jpg` made from the 2k `.hdr` (linear radiance × the measured scale, sRGB-encoded) for the visible background.
+- kloofendal_48d_partly_cloudy_puresky: https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky
+- kloofendal_overcast_puresky: https://polyhaven.com/a/kloofendal_overcast_puresky
+- syferfontein_18d_clear_puresky: https://polyhaven.com/a/syferfontein_18d_clear_puresky
+
+## PBR textures (public/world/tex/<name>/diff|nor|rough.jpg) — Poly Haven, CC0 1.0, 1k (roughness downscaled to 512)
+aerial_sand, leafy_grass, forest_floor, large_sandstone_blocks, castle_brick_07, brick_wall_02, laminate_floor_02, asphalt_02, cobblestone_01 — https://polyhaven.com/a/<name>
