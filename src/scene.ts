@@ -11,8 +11,10 @@ export function parseScene(src: string): Scene | null {
   let raw: Record<string, unknown>
   try { raw = JSON.parse(src) } catch { return null }
   if (!raw || typeof raw !== 'object') return null
-  const env = clip(raw.env, 20).toLowerCase() as EnvName
-  if (!ENV_NAMES.includes(env)) return null
+  let env = clip(raw.env, 20).toLowerCase() as EnvName
+  // the free model sometimes names the place instead of a world ("egypt"): map it to the world it belongs to
+  if (!ENV_NAMES.includes(env)) env = guessScene([raw.env, raw.to, raw.label].filter(v => typeof v === 'string').join(' '))?.env as EnvName
+  if (!env) return null
   const travel = raw.travel === 'time' || raw.travel === 'place' ? raw.travel : 'none'
   const to = clip(String(raw.to ?? ''), 40), label = clip(raw.label, 40) || to
   const year = Number(to)

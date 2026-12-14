@@ -217,6 +217,9 @@ test('3D World guesses the destination when the AI forgets its scene block', asy
   assert.equal(guessScene('Show me the Moon')?.env, 'space')
   assert.equal(guessScene('How does the heart pump blood?')?.env, 'body')
   assert.equal(guessScene('what is 2 + 2'), null)
+  const { parseScene } = await import('../src/scene.ts')
+  assert.equal(parseScene('{"env":"egypt","travel":"place","to":"Egypt","label":"Egypt"}')?.env, 'ancient', 'a place named as the world is mapped')
+  assert.equal(parseScene('{"env":"narnia","travel":"place","to":"Narnia"}'), null)
 })
 
 test('live classroom accepts only states and the fixed friendly phrases (no free text between strangers)', async () => {

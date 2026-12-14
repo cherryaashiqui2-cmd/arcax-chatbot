@@ -198,8 +198,10 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
         role: 'assistant',
         content: await streamChat(history, t => {
           partial = t
-          if (guessed === undefined && t.trimStart().length > 12) {
-            const g = t.trimStart().startsWith('```') ? null : guessScene(question)
+          const head = t.trimStart(), close = head.startsWith('```') ? head.indexOf('```', 3) : -2
+          // decide once the reply's start is known: plain text, or a finished first block that is not a valid scene
+          if (guessed === undefined && head.length > 12 && close !== -1) {
+            const g = close > 0 && lastScene([head.slice(0, close + 3)]) ? null : guessScene(question)
             guessed = g && g.env !== lastScene(history.map(m => m.content))?.env ? g : null // no trip to where we already are
             if (guessed) window.dispatchEvent(new CustomEvent('xplnr-scene', { detail: guessed }))
           }
@@ -353,7 +355,8 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
   // no device voice for the chosen language (e.g. Telugu on some laptops): show the words instead of silence (decided once voices have loaded)
   const noVoice = !!langCode && speechSupported && voiceCount > 0 && voicesFor(langCode).length === 0
   const voiceOnly = inWorld && speechSupported && !subtitles && !noVoice // the guide is heard, not read
-  const worldScene = trip?.scene ?? lastScene(messages.map(m => m.content))
+  // older chats saved without a scene: the place the student asked for
+  const worldScene = trip?.scene ?? lastScene(messages.map(m => m.content)) ?? (inWorld ? messages.filter(m => m.role === 'user').map(m => guessScene(m.content)).findLast(Boolean) ?? null : null)
   const inClass = inWorld && !!user && (worldScene?.env ?? 'classroom') === 'classroom' // classmates meet in the 3D classroom
   const klass = useClassroom(inClass, classServer)
   useEffect(() => { if (!inClass) setHand(false) }, [inClass])
