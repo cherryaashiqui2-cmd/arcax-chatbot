@@ -114,7 +114,7 @@ export const LANGUAGES = [
  */
 export function systemPrompt(language?: unknown, mode?: unknown, category?: string, context = ''): string {
   const lang = LANGUAGES.find(l => l.code && l.name === language)?.name
-  if (mode === 'world') return WORLD_PROMPT + '\n\n' + ABOUT + context + (lang ? `\n\nAlways speak in ${lang}. Keep the "scene" block and its JSON keys in English.` : '\n\nSpeak in the same language the user writes in.')
+  if (mode === 'world') return WORLD_PROMPT + '\n\n' + ABOUT + context + (lang ? `\n\nAlways speak in ${lang}. Keep the fenced block labelled exactly "scene" (not json) and its JSON keys in English.` : '\n\nSpeak in the same language the user writes in.')
   const base = mode === 'tutor' ? TUTOR_PROMPT : !category || category === 'student' ? SYSTEM_PROMPT : WORK_PROMPT
   return base + FORMATS + context + (lang
     ? `\n\nAlways reply in ${lang}, including the card, board notes, headings, flowchart labels, recap and quiz, even if the user writes in another language. Keep code, formulas, JSON keys and the words "card", "board", "drawing", "scene", "image", "quiz", "flashcards", "mermaid", "flowchart TD" and "flowchart LR" as they are.`

@@ -219,6 +219,8 @@ test('3D World guesses the destination when the AI forgets its scene block', asy
   assert.equal(guessScene('what is 2 + 2'), null)
   const { parseScene } = await import('../src/scene.ts')
   assert.equal(parseScene('{"env":"egypt","travel":"place","to":"Egypt","label":"Egypt"}')?.env, 'ancient', 'a place named as the world is mapped')
+  const { lastScene } = await import('../src/scene.ts')
+  assert.equal(lastScene(['```json\n{"env":"space","travel":"place","to":"Moon"}\n```\nHi'])?.env, 'space', 'a json-labelled scene block counts')
   assert.equal(parseScene('{"env":"narnia","travel":"place","to":"Narnia"}'), null)
 })
 

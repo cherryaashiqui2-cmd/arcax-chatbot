@@ -170,7 +170,7 @@ const COMPONENTS: Components = {
     const code = (children as { props?: { className?: string; children?: ReactNode } })?.props
     const lang = /language-([\w+#-]+)/.exec(code?.className ?? '')?.[1] ?? 'code'
     const src = textOf(code?.children).replace(/\n$/, '')
-    if (lang === 'scene') return <SceneChip src={src} animate={animate} />
+    if (lang === 'scene' || (lang === 'json' && /"env"/.test(src) && parseScene(src))) return <SceneChip src={src} animate={animate} /> // the model sometimes labels it json
     if (lang === 'image') return <PicAnswer q={src.trim().slice(0, 80)} />
     if (lang === 'card') return <SummaryCard text={src} />
     if (lang === 'board') return <BoardNote text={src} animate={animate} />

@@ -26,7 +26,7 @@ export function parseScene(src: string): Scene | null {
 /** The world of the latest scene block in a conversation (to restore it without replaying the trip). */
 export function lastScene(texts: string[]): Scene | null {
   for (let i = texts.length - 1; i >= 0; i--) {
-    const blocks = [...texts[i].matchAll(/```scene\n([\s\S]*?)```/g)]
+    const blocks = [...texts[i].matchAll(/```(?:scene|json)\s*\n([\s\S]*?)```/g)] // the model sometimes labels it json
     for (let j = blocks.length - 1; j >= 0; j--) { const s = parseScene(blocks[j][1]); if (s) return s }
   }
   return null
