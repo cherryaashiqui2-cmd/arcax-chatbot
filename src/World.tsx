@@ -104,7 +104,7 @@ function Cutscene({ trip, live, onSkip }: { trip: Trip; live: boolean; onSkip: (
   const dest = trip.label && trip.label !== trip.to ? (trip.label.includes(trip.to) ? trip.label : `${trip.to} · ${trip.label}`) : trip.to
   return (
     <div className={`world-cutscene ${live ? '' : 'no3d'} ${time ? 'is-time' : 'is-place'}`} role="dialog" aria-label={time ? `Time machine to ${dest}` : `Travelling to ${dest}`}>
-      <div className="world-chip">{time ? '🕰️ Time machine' : '✈️ Travel machine'} → {dest}</div>
+      <div className="world-chip">{time ? '🕰️ Time machine' : '✈️ Travel machine'} → {dest.replace(/(^|\s)-(\d{1,5})\b/, '$1$2 BC')}</div>
       <div className="world-big" aria-live="polite">
         {time ? (year !== null ? <span ref={yearEl} className="world-year">{fmtYear(NOW)}</span> : <span className="world-dest">{trip.label || trip.to}</span>)
           : <span className="world-dest">✈️ Travelling to {trip.label || trip.to}</span>}

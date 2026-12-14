@@ -392,6 +392,8 @@ select { background: var(--panel2); border: 1px solid var(--line); border-radius
 /* ---- 3D learning world: the Live Tutor happens inside it; lesson panels are frosted glass on top ---- */
 .main.in-world { position: relative; isolation: isolate; }
 .main.in-world > .world-bg { position: absolute; inset: 0; z-index: 0; }
+.main.in-world > .world-bg[data-cutscene='playing'] { position: fixed; inset: 0; z-index: 50; } /* the trip covers the whole screen */
+.main.in-world:has(> .world-bg[data-cutscene='playing']) { isolation: auto; }
 .main.in-world > :not(.world-bg) { position: relative; z-index: 1; }
 .in-world .topbar { background: color-mix(in srgb, var(--bg) 55%, transparent); }
 .in-world .scroll { pointer-events: none; } /* empty areas let drags reach the world (look around) */
