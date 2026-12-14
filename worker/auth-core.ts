@@ -47,7 +47,7 @@ export function cleanConversation(raw: unknown, id: string) {
   return {
     id, title: c.title.slice(0, 200), messages,
     updatedAt: typeof c.updatedAt === 'number' ? c.updatedAt : Date.now(),
-    ...(c.mode === 'tutor' && { mode: 'tutor' as const }),
+    ...((c.mode === 'tutor' || c.mode === 'world') && { mode: c.mode as 'tutor' | 'world' }),
   }
 }
 

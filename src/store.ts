@@ -8,7 +8,7 @@ const samplePromise = claude ? (claude.use('sample') as Promise<Sample | null>).
 
 export interface Attachments { images?: string[]; files?: { name: string; text: string }[] }
 export interface Message extends Attachments { role: 'user' | 'assistant'; content: string; error?: boolean; imageCount?: number }
-export type Mode = 'chat' | 'tutor'
+export type Mode = 'chat' | 'tutor' | 'world'
 export interface Conversation { id: string; title: string; messages: Message[]; updatedAt: number; mode?: Mode }
 export type Theme = 'system' | 'dark' | 'light'
 

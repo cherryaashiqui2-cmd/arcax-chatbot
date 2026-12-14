@@ -14,13 +14,13 @@ export async function picture(q: string, get: typeof fetch = fetch) {
   const orig = d?.originalimage
   if (!d || d.type === 'disambiguation' || !orig || !d.thumbnail) return null
   const clean = (u: string) => u.split('?')[0]
-  const m = /^https:\/\/upload\.wikimedia\.org\/wikipedia\/commons\/(?:thumb\/)?[0-9a-f]\/[0-9a-f]{2}\/([^/?]+)/.exec(clean(orig.source))
+  const m = /^https:\/\/(?:upload|thumb)\.wikimedia\.org\/wikipedia\/commons\/(?:thumb\/)?[0-9a-f]\/[0-9a-f]{2}\/([^/?]+)/.exec(clean(orig.source))
   if (!m) return null // not on Commons: may not be free to reuse
   const svg = /\.svg$/i.test(m[1])
-  const src = !svg && orig.width <= 900 ? clean(orig.source)
-    : clean(d.thumbnail.source).replace(/\/(\d+)px-([^/]+)$/, '/800px-$2') // browsers get an 800 px copy
-  const scale = Math.min(1, 800 / orig.width)
-  return { src, width: Math.round(orig.width * (svg ? 800 / orig.width : scale)), height: Math.round(orig.height * (svg ? 800 / orig.width : scale)),
+  const src = !svg && orig.width <= 960 ? clean(orig.source)
+    : clean(d.thumbnail.source).replace(/\/(\d+)px-([^/]+)$/, '/960px-$2') // a 960 px copy (Wikimedia serves only standard sizes: 800 is refused)
+  const scale = Math.min(1, 960 / orig.width)
+  return { src, width: Math.round(orig.width * (svg ? 960 / orig.width : scale)), height: Math.round(orig.height * (svg ? 960 / orig.width : scale)),
     title: d.title ?? title, description: (d.description ?? '').slice(0, 120),
     page: d.content_urls?.desktop?.page ?? '', file: 'https://commons.wikimedia.org/wiki/File:' + m[1] }
 }

@@ -389,7 +389,7 @@ select { background: var(--panel2); border: 1px solid var(--line); border-radius
 .robot-dock > :first-child { transition: opacity .3s, transform .3s; }
 @media (max-width: 640px) { .board-robot { right: -14px; bottom: -24px; transform: scale(.7); transform-origin: bottom right; } }
 
-/* ---- 3D learning world: the Live Tutor happens inside it; lesson panels are frosted glass on top ---- */
+/* ---- 3D World: its own section, voice first; lesson panels are frosted glass on top ---- */
 .main.in-world { position: relative; isolation: isolate; }
 .main.in-world > .world-bg { position: absolute; inset: 0; z-index: 0; }
 .main.in-world > .world-bg[data-cutscene='playing'] { position: fixed; inset: 0; z-index: 50; } /* the trip covers the whole screen */
@@ -399,11 +399,15 @@ select { background: var(--panel2); border: 1px solid var(--line); border-radius
 .in-world .scroll { pointer-events: none; } /* empty areas let drags reach the world (look around) */
 .in-world .scroll > *, .in-world .thread > * { pointer-events: auto; }
 .in-world .thread { pointer-events: none; }
-.in-world .msg.assistant .bubble, .in-world .tutor-empty .board, .in-world .tutor-empty .suggestions .chip, .in-world .inputwrap {
+.in-world .msg.assistant .bubble, .in-world .world-empty .board, .in-world .world-empty .suggestions .chip, .in-world .inputwrap, .world-caption {
   background: color-mix(in srgb, var(--panel) 80%, transparent); backdrop-filter: blur(14px) saturate(1.2); -webkit-backdrop-filter: blur(14px) saturate(1.2); }
-.in-world .robot-dock { background: none; }
-.in-world .robot-dock .robot, .in-world .tutor-empty .robot { display: none; } /* the robot stands in the world instead */
-.in-world .tutor-empty { min-height: 0; padding-top: 18vh; }
+.world-empty { gap: 14px; min-height: 0; padding-top: 14vh; }
+/* voice only: the guide is heard, not read (errors still show; "Show text" brings the chat back) */
+.thread.voice-only .msg:not(.error) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.world-talk { display: flex; gap: 10px; align-items: center; justify-content: center; flex-wrap: wrap; margin: 14vh 0 12px; }
+.world-caption { margin: 0; padding: 10px 18px; border-radius: 99px; font-weight: 600; }
+.world-talk .ghost { background: color-mix(in srgb, var(--panel) 80%, transparent); backdrop-filter: blur(14px); border-radius: 99px; color: var(--text); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .scene-chip { display: inline-block; margin: 0 0 10px; padding: 6px 14px; border-radius: 99px; font-weight: 700; font-size: 14px;
   background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); }
 

@@ -185,13 +185,28 @@ test('parseScene accepts known worlds only and works out trip direction', async 
 test('picture answers use only free Commons pictures from the named Wikipedia article', async () => {
   const { picture } = await import('../worker/picture.ts')
   const page = (img: string, w = 1200) => (async () => new Response(JSON.stringify({ type: 'standard', title: 'Heart', description: 'Organ',
-    originalimage: { source: img + '?utm_source=x', width: w, height: w / 2 }, thumbnail: { source: img.replace(/\/([^/]+)$/, '/330px-$1') },
+    originalimage: { source: img + '?utm_source=x', width: w, height: w / 2 }, thumbnail: { source: img.replace(/\/(?:\d+px-)?([^/]+)$/, '/330px-$1') },
     content_urls: { desktop: { page: 'https://en.wikipedia.org/wiki/Heart' } } }))) as unknown as typeof fetch
   const big = await picture('Heart', page('https://upload.wikimedia.org/wikipedia/commons/1/1b/Heart_view.png'))
-  assert.equal(big?.src, 'https://upload.wikimedia.org/wikipedia/commons/1/1b/800px-Heart_view.png')
+  assert.equal(big?.src, 'https://upload.wikimedia.org/wikipedia/commons/1/1b/960px-Heart_view.png')
+  // Wikipedia's current host and path shape
+  const real = await picture('Red panda', page('https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e6/Red_Panda.jpg/3840px-Red_Panda.jpg', 3900))
+  assert.equal(real?.src, 'https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e6/Red_Panda.jpg/960px-Red_Panda.jpg')
   assert.equal(big?.file, 'https://commons.wikimedia.org/wiki/File:Heart_view.png')
   assert.equal((await picture('Heart', page('https://upload.wikimedia.org/wikipedia/commons/1/1b/Small.jpg', 600)))?.src, 'https://upload.wikimedia.org/wikipedia/commons/1/1b/Small.jpg')
   assert.equal(await picture('Film', page('https://upload.wikimedia.org/wikipedia/en/1/1b/Poster.jpg')), null, 'non-Commons (maybe non-free) pictures are skipped')
   assert.equal(await picture('<script>', page('https://upload.wikimedia.org/wikipedia/commons/1/1b/x.png')), null)
   assert.equal(await picture('Heart', (async () => new Response('', { status: 404 })) as unknown as typeof fetch), null)
+})
+
+test('3D World voice: emotion cues become sounds, pauses and tone, never read out', async () => {
+  const { cueParts, mood } = await import('../src/speech.ts')
+  const p = cueParts('[gasp] Look up! [excited] That is the Great Pyramid. [pause] [laughs] Imagine [unknown] carrying it!')
+  assert.deepEqual(p.map(x => x.text), ['Oh!', 'Look up!', 'That is the Great Pyramid.', 'Ha ha ha!', 'Imagine carrying it!'])
+  assert.equal(p[2].cue, 'excited'); assert.ok(p[2].extra >= 900)
+  assert.ok(!p.some(x => x.text.includes('[')))
+  assert.ok(mood('Fine.', 'sad').pitch < 0 && mood('Fine.', 'excited').pitch > 0)
+  const { systemPrompt, WORLD_PROMPT } = await import('../shared/chat-core.ts')
+  assert.ok(systemPrompt(undefined, 'world').startsWith(WORLD_PROMPT) && /P\. Uday Charan/.test(systemPrompt(undefined, 'world')))
+  assert.ok(!/"scene"/.test(systemPrompt(undefined, 'tutor'))) // Live Tutor is back on the board
 })

@@ -64,8 +64,8 @@ export function pickVoice(lang: string, preferred: string): SpeechSynthesisVoice
  * Emotion from the words and punctuation of one sentence: the browser voices can only change pitch and speed,
  * so moods are small shifts of those (excited "!", curious "?", warm praise, slower and serious warnings).
  */
-export function mood(sentence: string): { pitch: number; rate: number } {
-  let pitch = 0, rate = 0
+export function mood(sentence: string, cue?: string): { pitch: number; rate: number } {
+  let [pitch, rate] = CUES[cue ?? '']?.tone ?? [0, 0]
   if (/!\s*$/.test(sentence)) { pitch += 0.2; rate += 0.06 } // excited
   else if (/\?\s*$/.test(sentence)) { pitch += 0.16; rate -= 0.04 } // curious, rising
   if (/\b(great|awesome|amazing|correct|well done|brilliant|excellent|yay|wow|fantastic|perfect|congrat\w*|super|cool)\b|शाबाश|बहुत बढ़िया/i.test(sentence)) { pitch += 0.12; rate += 0.04 }
@@ -73,6 +73,45 @@ export function mood(sentence: string): { pitch: number; rate: number } {
   if (/\b(haha|funny|joke|imagine|like a|guess what)\b/i.test(sentence)) { pitch += 0.08; rate += 0.05 }
   if (/^(so|now|first|next|then|finally|step \d)\b/i.test(sentence.trim())) rate -= 0.05 // teacher pacing at each new step
   return { pitch, rate }
+}
+
+/**
+ * Emotion cues the 3D World guide writes in square brackets, e.g. "[laughs] That's funny! [pause] Now…".
+ * Sound cues are spoken as sounds; the others change the tone of the next sentence. Each also sets the robot's face.
+ */
+const CUES: Record<string, { say?: string; tone?: [number, number]; face?: string }> = {
+  laughs: { say: 'Ha ha ha!', tone: [0.25, 0.1], face: 'celebrate' }, laugh: { say: 'Ha ha ha!', tone: [0.25, 0.1], face: 'celebrate' },
+  giggles: { say: 'Hehehe!', tone: [0.3, 0.12], face: 'happy' }, giggle: { say: 'Hehehe!', tone: [0.3, 0.12], face: 'happy' },
+  chuckles: { say: 'Heh heh.', tone: [0.1, 0.05], face: 'happy' },
+  gasp: { say: 'Oh!', tone: [0.3, 0.05], face: 'celebrate' }, gasps: { say: 'Oh!', tone: [0.3, 0.05], face: 'celebrate' },
+  sigh: { say: 'Hmm…', tone: [-0.15, -0.15], face: 'thinking' }, sighs: { say: 'Hmm…', tone: [-0.15, -0.15], face: 'thinking' },
+  excited: { tone: [0.25, 0.08], face: 'celebrate' }, happy: { tone: [0.15, 0.04], face: 'happy' }, proud: { tone: [0.12, 0], face: 'happy' },
+  curious: { tone: [0.1, -0.06], face: 'thinking' }, thinking: { tone: [0, -0.1], face: 'thinking' }, surprised: { tone: [0.28, 0.04], face: 'celebrate' },
+  whisper: { tone: [-0.1, -0.15], face: 'listening' }, serious: { tone: [-0.2, -0.12], face: 'idle' }, sad: { tone: [-0.25, -0.18], face: 'oops' },
+}
+const CUE_RE = /\[([a-z]{3,10})\]/gi
+/** Text → sentences with their cue; unknown bracket words are dropped (never read out), [pause] lengthens the break. */
+export function cueParts(text: string) {
+  const parts: { text: string; para: boolean; cue?: string; extra: number }[] = []
+  let cue: string | undefined
+  text = text.replace(CUE_RE, (c, n: string) => (CUES[n.toLowerCase()] || n.toLowerCase() === 'pause' ? c : ' '))
+  for (const m of text.matchAll(/\[([a-z]{3,10})\]|[^.!?।\n[]+[.!?।]*(\n\s*\n)?|\[/gi)) {
+    const name = m[1]?.toLowerCase()
+    if (name !== undefined) {
+      if (name === 'pause') { const last = parts.at(-1); if (last) last.extra += 900 }
+      else if (CUES[name]?.say) parts.push({ text: CUES[name].say!, para: false, cue: name, extra: 150 })
+      else if (CUES[name]) cue = name
+      continue
+    }
+    const t = m[0].replace(/\s+/g, ' ').trim()
+    if (t.length > 1 || /\p{L}/u.test(t)) { parts.push({ text: t, para: !!m[2], cue, extra: 0 }); cue = undefined }
+  }
+  return parts
+}
+/** The robot's face follows the voice (App listens for "xplnr-react"). */
+function express(cue?: string) {
+  const face = CUES[cue ?? '']?.face
+  if (face && typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('xplnr-react', { detail: face }))
 }
 
 /** Breathing room after a sentence, so listeners can follow: longer after questions, exclamations and paragraph ends. */
@@ -97,7 +136,7 @@ const NEURAL_PITCH = 1.15 // same lift as the approved sample MP3
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x))
 
 // One sentence at a time with a pause after each (queuing all at once makes browsers rush through without breaks).
-type Item = { u: SpeechSynthesisUtterance; text: string; pause: number; onEnd?: () => void
+type Item = { u: SpeechSynthesisUtterance; text: string; pause: number; cue?: string; onEnd?: () => void
   audio?: Promise<AudioBuffer | null>; pitch: number; stop?: () => void } // audio: the natural voice, when it is ready
 const queue: Item[] = []
 let current: Item | null = null, timer: ReturnType<typeof setTimeout> | undefined
@@ -125,7 +164,7 @@ function next() {
     misses = 0
     if (!b || !(await audioRunning())) return current === item && device() // sound blocked: speak with the device voice
     if (current !== item) return
-    emit(item.text)
+    emit(item.text); express(item.cue)
     item.stop = play(b, item.pitch, () => finished(item))
     setTimeout(() => finished(item), (b.duration / item.pitch) * 1000 + 3000) // never let a lost "ended" event stall the queue
   })
@@ -150,20 +189,20 @@ function say(text: string, lang: string, preferred: string, onEnd?: () => void):
   const voice = pickVoice(lang, preferred)
   const natural = voiceSettings.neural && base(lang) === 'en' // the natural voice speaks English only
   if (natural) loadNeural()
-  const parts = [...text.matchAll(/[^.!?।\n]+[.!?।]*(\n\s*\n)?/g)].map(m => ({ text: m[0].trim(), para: !!m[1] })).filter(p => p.text)
+  const parts = cueParts(text)
   if (!parts.length) { onEnd?.(); return false }
   parts.forEach((part, i) => {
     const u = new SpeechSynthesisUtterance(part.text.replace(/XPLNR/gi, 'Explainer')) // XPLNR is short for Explainer: say it that way
     u.lang = voice?.lang ?? lang
     if (voice) u.voice = voice
-    const m = voiceSettings.expressive ? mood(part.text) : { pitch: 0, rate: 0 }
+    const m = voiceSettings.expressive ? mood(part.text, part.cue) : { pitch: 0, rate: 0 }
     u.pitch = clamp(BASE.pitch + m.pitch, 0.1, 2)
     u.rate = clamp((BASE.rate + m.rate) * voiceSettings.rate, 0.5, 2)
     // natural voice: raise the pitch by playing faster, and generate slower so the pace stays the same
     const pitch = NEURAL_PITCH * (1 + m.pitch * 0.3), tempo = (1 + m.rate) * voiceSettings.rate
-    const item: Item = { u, text: part.text, pause: pauseAfter(part.text, part.para), onEnd: i === parts.length - 1 ? onEnd : undefined, pitch,
+    const item: Item = { u, text: part.text, pause: pauseAfter(part.text, part.para) + part.extra, cue: part.cue, onEnd: i === parts.length - 1 ? onEnd : undefined, pitch,
       audio: natural && neural.state === 'ready' ? synth(part.text.replace(/XPLNR/gi, 'Explainer'), clamp(tempo / pitch, 0.5, 2)) : undefined }
-    u.onstart = () => emit(part.text)
+    u.onstart = () => { emit(part.text); express(part.cue) }
     u.onend = u.onerror = () => finished(item)
     queue.push(item)
   })

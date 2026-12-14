@@ -23,6 +23,7 @@ type Recognition = { lang: string; interimResults: boolean; continuous: boolean;
   onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null; onend: (() => void) | null; onerror: ((e: { error: string }) => void) | null }
 const SpeechRec = (window as unknown as { SpeechRecognition?: new () => Recognition; webkitSpeechRecognition?: new () => Recognition }).SpeechRecognition
   ?? (window as unknown as { webkitSpeechRecognition?: new () => Recognition }).webkitSpeechRecognition
+const WORLD_SUGGESTIONS = ['Take me to ancient Egypt', 'Show me space and the Moon', 'Go inside the human heart', 'Fly me to the year 2100']
 const TUTOR_SUGGESTIONS = ['How does the heart pump blood?', 'Draw me the water cycle', 'Teach me fractions', 'How do plants make food?']
 
 /** What the robot says in its bubble when it isn't reading a sentence aloud. */
@@ -57,8 +58,7 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
   const [listening, setListening] = useState(false)
   const [reaction, setReaction] = useState<RobotState | null>(null) // short robot reaction to a quiz answer
   const [atBoard, setAtBoard] = useState(false) // the robot is drawing a diagram on a board in the lesson
-  // 3D learning world: on by default except for reduced motion or low-memory devices
-  const [world3d, setWorld3d] = usePersisted(k + 'world3d', !matchMedia('(prefers-reduced-motion: reduce)').matches && ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) >= 4)
+  const [subtitles, setSubtitles] = usePersisted(k + 'subtitles', false) // 3D World is voice only; subtitles are optional
   const [trip, setTrip] = useState<{ scene: Scene; id: number } | null>(null) // latest travel started by a fresh tutor reply
   useEffect(() => {
     const on = (e: Event) => setTrip(t => ({ scene: (e as CustomEvent<Scene>).detail, id: (t?.id ?? 0) + 1 }))
@@ -101,7 +101,7 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
   const mode: Mode = active?.mode ?? newMode
   const tripChat = useRef(activeId)
   useEffect(() => { if (tripChat.current !== activeId) { tripChat.current = activeId; if (trip && !busy) setTrip(null) } }, [activeId]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (mode === 'tutor' && tutorVoice && naturalVoice) loadNeural() }, [mode, tutorVoice, naturalVoice]) // get the voice ready before the first lesson
+  useEffect(() => { if (((mode === 'tutor' && tutorVoice) || mode === 'world') && naturalVoice) loadNeural() }, [mode, tutorVoice, naturalVoice]) // get the voice ready before the first lesson
   const langCode = LANGUAGES.find(l => l.name === language)?.code ?? ''
 
   useEffect(() => onSentence(setCaption), [])
@@ -171,7 +171,7 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
     setFresh(f => new Set(f).add(`${id}:${history.length}`))
     setStream({ id, text: '' })
     const key = `${id}:${history.length}`
-    const reader = convMode === 'tutor' && tutorVoice && speechSupported
+    const reader = ((convMode === 'tutor' && tutorVoice) || convMode === 'world') && speechSupported // the 3D World always talks
       ? { ...liveReader(langCode, voiceName, () => setSpeaking(s => (s === key ? null : s))), id }
       : null
     readerRef.current = reader
@@ -300,7 +300,7 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
     rec.onerror = e => setAttachNote(e.error === 'not-allowed' ? 'Microphone access was blocked. Allow it in your browser settings.' : e.error === 'no-speech' ? null : `Voice input error: ${e.error}`)
     rec.onend = () => {
       setListening(false); recRef.current = null
-      if (mode === 'tutor' && heard.trim()) send(before + heard)
+      if (mode !== 'chat' && heard.trim()) send(before + heard)
     }
     recRef.current = rec
     setListening(true)
@@ -325,26 +325,28 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
   // inside an unfinished ``` block of the streaming reply = the tutor is drawing on the board
   const drawing = busy && mode === 'tutor' && ((stream?.text ?? '').match(/```/g)?.length ?? 0) % 2 === 1
   const robotState: RobotState = reaction ?? (listening ? 'listening' : busy && !stream?.text ? 'thinking' : drawing ? 'drawing'
-    : speaking || (busy && mode === 'tutor') ? 'talking' : 'idle')
+    : speaking || (busy && mode !== 'chat') ? 'talking' : 'idle')
   const showHome = !page && !active && mode === 'chat' && !busy
-  const inWorld = world3d && mode === 'tutor' && !page
+  const inWorld = mode === 'world' && !page
+  const voiceOnly = inWorld && speechSupported && !subtitles // the guide is heard, not read
   const worldScene = trip?.scene ?? lastScene(messages.map(m => m.content))
   const nav: { id: string; icon: string; label: string; on: boolean; go: () => void }[] = [
     { id: 'home', icon: '🏠', label: 'Home', on: showHome, go: () => newChat() },
     { id: 'tutor', icon: '✏️', label: 'Tutor', on: !page && mode === 'tutor', go: () => newChat('tutor') },
+    { id: 'world', icon: '🌍', label: '3D World', on: inWorld, go: () => newChat('world') },
     { id: 'tools', icon: student ? '📚' : '💼', label: student ? 'Learn' : 'Tools', on: page === 'tools', go: () => openPage('tools') },
     { id: 'progress', icon: '📈', label: 'Progress', on: page === 'progress', go: () => openPage('progress') },
     { id: 'profile', icon: '👤', label: 'You', on: page === 'profile', go: () => openPage('profile') },
   ]
   const title = page === 'tools' ? (student ? 'Learning Centre' : 'Work tools') : page === 'progress' ? 'My Progress' : page === 'profile' ? 'My Profile'
-    : active?.title ?? (mode === 'tutor' ? '✏️ Live Tutor' : 'Home')
+    : active?.title ?? (mode === 'tutor' ? '✏️ Live Tutor' : mode === 'world' ? '🌍 3D World' : 'Home')
 
   return (
     <ChatActions.Provider value={{ send, busy }}>
     <div className="app">
       <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`} aria-label="Menu and conversation history">
         <div className="brand"><img src="/favicon.svg" alt="" className="logo" /> XPLNR <b>AI</b></div>
-        <button className="primary wide" onClick={() => newChat(mode === 'tutor' && !page ? 'tutor' : 'chat')}>＋ New chat</button>
+        <button className="primary wide" onClick={() => newChat(mode !== 'chat' && !page ? mode : 'chat')}>＋ New chat</button>
         <nav className="side-nav" aria-label="Main">
           {nav.map(n => <button key={n.id} className={`nav-btn ${n.id === 'tutor' ? 'tutor-btn' : ''} ${n.on ? 'on' : ''}`} aria-current={n.on ? 'page' : undefined} onClick={n.go}>
             <span aria-hidden>{n.icon}</span> {n.id === 'tools' ? (student ? 'Learning Centre' : 'Work tools') : n.id === 'profile' ? 'My Profile' : n.id === 'tutor' ? 'Live Tutor' : n.label}</button>)}
@@ -365,7 +367,7 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
                 </form>
               ) : (
                 <>
-                  <button className="conv-title" onClick={() => { setActiveId(c.id); setSidebarOpen(false) }} title={c.title}>{c.mode === 'tutor' ? '✏️ ' : ''}{c.title}</button>
+                  <button className="conv-title" onClick={() => { setActiveId(c.id); setSidebarOpen(false) }} title={c.title}>{c.mode === 'tutor' ? '✏️ ' : c.mode === 'world' ? '🌍 ' : ''}{c.title}</button>
                   <span className="conv-actions">
                     <button className="icon" aria-label={`Rename ${c.title}`} title="Rename" onClick={() => setRenaming(c.id)}>✎</button>
                     <button className="icon" aria-label={`Delete ${c.title}`} title="Delete" onClick={() => remove(c.id)}>🗑</button>
@@ -419,7 +421,18 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
                   <button className="ghost" onClick={() => void newRecovery()}>🔑 New recovery code</button></div></div>
             </div>
           ) : messages.length === 0 && !busy ? (
-            mode === 'tutor' ? (
+            mode === 'world' ? (
+            <div className="empty world-empty">
+              <div className="board tutor-hello animate">
+                <div className="b-title">Hi{profile?.name ? ` ${profile.name}` : ''}! Let's explore 🌍</div>
+                <div className="b-line">Tap 🎙️ and <mark className="hl">talk to me</mark>:</div>
+                <div className="b-line">I'll take you there and tell you all about it!</div>
+              </div>
+              <div className="suggestions">
+                {WORLD_SUGGESTIONS.map(q => <button key={q} className="chip" onClick={() => send(q)}>{q}</button>)}
+              </div>
+            </div>
+            ) : mode === 'tutor' ? (
             <div className="empty tutor-empty">
               <Robot state="happy" size={150} />
               <div className="board tutor-hello animate">
@@ -450,7 +463,14 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
                 </div>
               </div>
             )}
-            <div className="thread" aria-live="polite">
+            {inWorld && (
+              <div className="world-talk">
+                {voiceOnly && <p className="world-caption" aria-live="polite">{caption ? <span className="sr-only">{caption}</span> : null}
+                  <span aria-hidden>{busy && !stream?.text ? '🤔 Thinking…' : caption || speaking ? '🔊 Speaking…' : listening ? '🎙️ Listening…' : '🎙️ Tap the mic to talk'}</span></p>}
+                <button className="ghost small" onClick={() => setSubtitles(!subtitles)} aria-pressed={subtitles}>{subtitles ? 'Hide text' : 'CC Show text'}</button>
+              </div>
+            )}
+            <div className={`thread ${voiceOnly ? 'voice-only' : ''}`} aria-live={voiceOnly ? 'off' : 'polite'}>
               {/* The streaming reply is the next item of the same list, so its component (and running
                   drawing animations) is kept when it becomes the saved message. */}
               {[...messages, ...(busy && stream.id === active?.id ? [{ role: 'assistant' as const, content: stream.text, streaming: true }] : [])].map((m: Message & { streaming?: boolean }, i) => (
@@ -515,7 +535,7 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
               value={input}
               onChange={e => setInput(e.target.value)}
               onKeyDown={onKey}
-              placeholder={listening ? 'Listening…' : lastError ? 'Retry above or send a new message…' : mode === 'tutor' ? 'Ask, answer, or tap 🎙️ to talk' : student ? 'Ask anything to learn…' : 'Ask anything: write, plan, research…'}
+              placeholder={listening ? 'Listening…' : lastError ? 'Retry above or send a new message…' : mode === 'tutor' ? 'Ask, answer, or tap 🎙️ to talk' : mode === 'world' ? 'Tap 🎙️ and talk, or type here' : student ? 'Ask anything to learn…' : 'Ask anything: write, plan, research…'}
               rows={1}
               maxLength={MAX_INPUT}
               aria-label="Message"
@@ -550,9 +570,6 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
               <select value={theme} onChange={e => setTheme(e.target.value as Theme)}>
                 <option value="system">Match my device</option><option value="dark">Dark</option><option value="light">Light</option>
               </select>
-            </label>
-            <label className="row">3D learning world (Live Tutor)
-              <input type="checkbox" checked={world3d} onChange={e => setWorld3d(e.target.checked)} />
             </label>
             {speechSupported && <fieldset className="voice-set"><legend>🔊 Voice</legend>
               <label className="row">Voice
