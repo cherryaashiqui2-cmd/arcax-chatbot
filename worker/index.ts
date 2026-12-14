@@ -1,3 +1,4 @@
+import { picture } from './picture.ts'
 import { rateLimited, systemPrompt, sseToText, validateMessages } from '../shared/chat-core'
 import type { UserStore } from './accounts'
 import { cleanConversation, MAX_CONVERSATION_BYTES, SESSION_DAYS, USERNAME, validPassword } from './auth-core'
@@ -41,7 +42,7 @@ async function currentUser(request: Request, env: Env) {
 // Static files in dist/ are served by Cloudflare directly; only /api/* reaches this Worker (see wrangler.toml).
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    const { pathname } = new URL(request.url)
+    const url = new URL(request.url), { pathname } = url
     const method = request.method
     // Only our own site may change anything from a browser (the cookie is also SameSite=Strict).
     const origin = request.headers.get('origin')
@@ -96,6 +97,11 @@ export default {
         return ok(p)
       }
       if (method === 'DELETE') { await user.store.setProfile(null); return ok() }
+    }
+    if (pathname === '/api/image' && method === 'GET') {
+      if (rateLimited('img:' + ip, 30)) return json(429, 'Too many pictures. Please wait a minute.')
+      const pic = await picture(url.searchParams.get('q') ?? '')
+      return pic ? ok(pic) : json(404, 'No free picture found.')
     }
     if (pathname === '/api/progress') {
       if (method === 'GET') return ok(await user.store.results())
@@ -172,3 +178,4 @@ async function chat(request: Request, env: Env, ip: string, ctx: { profile: Prof
     return json(503, 'The AI service is currently unavailable. Please try again later.')
   }
 }
+

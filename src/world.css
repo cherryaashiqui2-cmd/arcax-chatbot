@@ -1,0 +1,49 @@
+/* 3D learning world (World.tsx). The parent positions .world; during a trip it goes fullscreen above the UI. */
+.world { position: relative; overflow: hidden; background: var(--world-bg); }
+.world[data-cutscene='playing'] { position: fixed; inset: 0; z-index: 50; }
+.world-host { position: absolute; inset: 0; }
+.world-canvas { display: block; width: 100%; height: 100%; touch-action: pan-y; cursor: grab; }
+.world-canvas:active { cursor: grabbing; }
+
+/* no-WebGL / loading backdrop per environment */
+.world, .world-xfade { --world-bg: linear-gradient(180deg, #f4efe6 0%, #e9e2d4 60%, #b9875a 100%); }
+[data-env='ancient'] { --world-bg: linear-gradient(180deg, #f7b267 0%, #e98a4f 45%, #d9a877 62%, #b98a55 100%); }
+[data-env='medieval'] { --world-bg: linear-gradient(180deg, #8fb8e8 0%, #cfe0f0 55%, #6f9a4a 62%, #3f6a2c 100%); }
+[data-env='industrial'] { --world-bg: linear-gradient(180deg, #8f8c86 0%, #a9a49b 55%, #5f554a 70%, #3d3833 100%); }
+[data-env='modern'] { --world-bg: linear-gradient(180deg, #6fa8e6 0%, #cfe2f5 58%, #5d8f3c 64%, #4a7a30 100%); }
+[data-env='future'] { --world-bg: linear-gradient(180deg, #1a0b3a 0%, #6b2a8a 45%, #ff7aa8 58%, #141022 64%, #0b0716 100%); }
+[data-env='space'] { --world-bg: radial-gradient(ellipse at 30% 25%, #3a1f6b 0%, transparent 45%), radial-gradient(ellipse at 80% 70%, #0f3b6b 0%, transparent 40%), #02030a; }
+[data-env='ocean'] { --world-bg: linear-gradient(180deg, #7fb2e0 0%, #f2d6b0 52%, #1f5f86 56%, #0b3c5d 100%); }
+[data-env='forest'] { --world-bg: linear-gradient(180deg, #a9c3a0 0%, #6f8f5a 45%, #2f4a22 70%, #1f3015 100%); }
+[data-env='desert'] { --world-bg: linear-gradient(180deg, #8ec5f0 0%, #f2dfbf 55%, #e2b77a 62%, #c48a50 100%); }
+[data-env='mountains'] { --world-bg: linear-gradient(180deg, #7eaee6 0%, #e9f1fa 45%, #8a9aa6 55%, #4f6e35 75%, #3f5530 100%); }
+[data-env='city'] { --world-bg: linear-gradient(180deg, #2c2a4a 0%, #ff9a6a 50%, #3a3d47 58%, #1d1f26 100%); }
+[data-env='lab'] { --world-bg: linear-gradient(180deg, #eef3f6 0%, #d8dde3 60%, #b8c0c8 100%); }
+[data-env='body'] { --world-bg: radial-gradient(ellipse at 50% 55%, #e05a6a 0%, #a8142a 40%, #2a0508 100%); }
+
+/* reduced motion: a 1s crossfade instead of the cutscene */
+.world-xfade { position: fixed; inset: 0; z-index: 51; background: var(--world-bg); animation: world-xfade 1s ease both; pointer-events: none; }
+@keyframes world-xfade { 0%, 100% { opacity: 0; } 45%, 55% { opacity: 1; } }
+
+/* cutscene overlay */
+.world-cutscene { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; pointer-events: none;
+  color: #fff; font-family: inherit; text-shadow: 0 2px 18px rgba(0, 0, 0, 0.55); animation: world-in 0.5s ease both; }
+@keyframes world-in { from { opacity: 0; } }
+.world-cutscene.no3d { background: radial-gradient(circle at 50% 50%, #fff6 0, transparent 8%), repeating-conic-gradient(from 0deg, #5b6bff 0 8deg, #1a0b3a 8deg 16deg); animation: world-in 0.5s ease both, world-spin 7s linear; }
+.world-cutscene.no3d.is-place { background: linear-gradient(180deg, #6fa8e6, #cfe2f5); }
+@keyframes world-spin { to { filter: hue-rotate(160deg); } }
+.world-chip { position: absolute; top: max(16px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); padding: 8px 16px;
+  border-radius: 999px; background: rgba(12, 10, 30, 0.45); backdrop-filter: blur(8px); border: 1px solid rgba(255, 255, 255, 0.25);
+  font-weight: 600; font-size: clamp(13px, 2.2vw, 16px); white-space: nowrap; max-width: calc(100% - 32px); overflow: hidden; text-overflow: ellipsis; }
+.world-big { font-weight: 800; text-align: center; padding: 0 16px; }
+.world-year { display: block; font-size: clamp(56px, 14vw, 150px); font-variant-numeric: tabular-nums; letter-spacing: 0.04em;
+  text-shadow: 0 0 24px rgba(124, 92, 255, 0.9), 0 0 60px rgba(34, 211, 238, 0.6), 0 4px 20px rgba(0, 0, 0, 0.5); }
+.world-dest { display: block; font-size: clamp(28px, 6vw, 60px); }
+.world-skip { pointer-events: auto; position: absolute; right: max(16px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom));
+  padding: 10px 18px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.35); background: rgba(12, 10, 30, 0.5); color: #fff;
+  font: inherit; font-weight: 600; cursor: pointer; backdrop-filter: blur(8px); }
+.world-skip:hover, .world-skip:focus-visible { background: rgba(124, 92, 255, 0.7); }
+.world-flash { position: absolute; inset: 0; background: #fff; opacity: 0; animation: world-flash 0.7s ease-out 6.45s both; }
+@keyframes world-flash { 0% { opacity: 0; } 30% { opacity: 1; } 100% { opacity: 1; } }
+.world-afterflash { position: absolute; inset: 0; z-index: 1; background: #fff; pointer-events: none; animation: world-afterflash 0.8s ease-out both; }
+@keyframes world-afterflash { to { opacity: 0; } }

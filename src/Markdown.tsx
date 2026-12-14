@@ -3,6 +3,8 @@ import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { parseFlow } from './sketchflow'
 import { Drawing } from './Drawing'
+import { parseScene } from './scene'
+import { api } from './store'
 import { Flashcards, Quiz } from './Widgets'
 
 export function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
@@ -120,6 +122,43 @@ function Flowchart({ code, sketch = false, animate = false }: { code: string; sk
     : <SketchFlow code={code} animate={animate} />
 }
 
+/** Where the lesson happens; a fresh reply starts the trip there (App listens for "xplnr-scene"). */
+function SceneChip({ src, animate }: { src: string; animate: boolean }) {
+  const scene = parseScene(src)
+  useEffect(() => { if (scene && animate) window.dispatchEvent(new CustomEvent('xplnr-scene', { detail: scene })) }, [src, animate]) // eslint-disable-line react-hooks/exhaustive-deps
+  if (!scene) return null
+  const text = scene.travel === 'time' ? `🕰️ Time machine → ${scene.label}` : scene.travel === 'place' ? `✈️ Travel machine → ${scene.label}` : `🌍 ${scene.label || scene.env}`
+  return <p className="scene-chip">{text}</p>
+}
+
+interface Pic { src: string; width: number; height: number; title: string; description?: string; page: string; file: string }
+/** A real, freely licensed picture: the AI names a Wikipedia article, the server finds its Commons picture. */
+function PicAnswer({ q }: { q: string }) {
+  const [pic, setPic] = useState<Pic | null | undefined>()
+  useEffect(() => {
+    let live = true
+    setPic(undefined)
+    const t = setTimeout(async () => { // debounce: the title streams in token by token
+      try {
+        const res = await api('/api/image?q=' + encodeURIComponent(q))
+        if (live) setPic(res.ok ? await res.json() as Pic : null)
+      } catch { if (live) setPic(null) }
+    }, 600)
+    return () => { live = false; clearTimeout(t) }
+  }, [q])
+  if (pic === null || !q) return null
+  if (!pic) return <div className="pic-answer loading" aria-label="Loading picture" />
+  return (
+    <figure className="pic-answer">
+      <img src={pic.src} width={pic.width} height={pic.height} alt={pic.description ? `${pic.title}: ${pic.description}` : pic.title} loading="lazy" referrerPolicy="no-referrer" />
+      <figcaption>
+        <b>{pic.title}</b>{pic.description ? ` · ${pic.description}` : ''}<br />
+        <small>Picture: <a href={pic.file} target="_blank" rel="noopener noreferrer nofollow">Wikimedia Commons</a> (free licence) · <a href={pic.page} target="_blank" rel="noopener noreferrer nofollow">Wikipedia</a></small>
+      </figcaption>
+    </figure>
+  )
+}
+
 // Stable renderers (read options from context) so streaming re-renders keep drawings and animations mounted.
 const MdOptions = createContext({ tutor: false, animate: false, live: false })
 const COMPONENTS: Components = {
@@ -129,6 +168,8 @@ const COMPONENTS: Components = {
     const code = (children as { props?: { className?: string; children?: ReactNode } })?.props
     const lang = /language-([\w+#-]+)/.exec(code?.className ?? '')?.[1] ?? 'code'
     const src = textOf(code?.children).replace(/\n$/, '')
+    if (lang === 'scene') return <SceneChip src={src} animate={animate} />
+    if (lang === 'image') return <PicAnswer q={src.trim().slice(0, 80)} />
     if (lang === 'card') return <SummaryCard text={src} />
     if (lang === 'board') return <BoardNote text={src} animate={animate} />
     if (lang === 'drawing' || (tutor && lang === 'svg')) return <Drawing src={src} animate={animate} live={live} />

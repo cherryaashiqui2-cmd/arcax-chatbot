@@ -1,0 +1,26 @@
+// Picture answers: the main picture of an English Wikipedia article, only when it is hosted on
+// Wikimedia Commons (which accepts only freely licensed files). The AI names the article, never a URL.
+const PIC_TITLE = /^[\p{L}\p{N} ,.'()\-–:]{2,80}$/u
+export async function picture(q: string, get: typeof fetch = fetch) {
+  const title = q.trim()
+  if (!PIC_TITLE.test(title)) return null
+  const r = await get(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title.replace(/ /g, '_'))}?redirect=true`, {
+    headers: { 'user-agent': 'XPLNR-AI/1.0 (free educational app)', accept: 'application/json' },
+    cf: { cacheTtl: 86400, cacheEverything: true },
+  } as RequestInit).catch(() => null)
+  if (!r?.ok) return null
+  const d = await r.json().catch(() => null) as null | { type?: string; title?: string; description?: string
+    originalimage?: { source: string; width: number; height: number }; thumbnail?: { source: string }; content_urls?: { desktop?: { page?: string } } }
+  const orig = d?.originalimage
+  if (!d || d.type === 'disambiguation' || !orig || !d.thumbnail) return null
+  const clean = (u: string) => u.split('?')[0]
+  const m = /^https:\/\/upload\.wikimedia\.org\/wikipedia\/commons\/(?:thumb\/)?[0-9a-f]\/[0-9a-f]{2}\/([^/?]+)/.exec(clean(orig.source))
+  if (!m) return null // not on Commons: may not be free to reuse
+  const svg = /\.svg$/i.test(m[1])
+  const src = !svg && orig.width <= 900 ? clean(orig.source)
+    : clean(d.thumbnail.source).replace(/\/(\d+)px-([^/]+)$/, '/800px-$2') // browsers get an 800 px copy
+  const scale = Math.min(1, 800 / orig.width)
+  return { src, width: Math.round(orig.width * (svg ? 800 / orig.width : scale)), height: Math.round(orig.height * (svg ? 800 / orig.width : scale)),
+    title: d.title ?? title, description: (d.description ?? '').slice(0, 120),
+    page: d.content_urls?.desktop?.page ?? '', file: 'https://commons.wikimedia.org/wiki/File:' + m[1] }
+}

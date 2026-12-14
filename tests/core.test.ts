@@ -73,6 +73,10 @@ test('validateMessages accepts up to 3 safe pictures on the newest message only'
 
 import { TUTOR_PROMPT } from '../shared/chat-core.ts'
 
+test('every mode knows the founder and answers questions in pictures', () => {
+  for (const m of ['chat', 'work', 'tutor']) assert.ok(/founder of ARCAX TECHNOLOGIES is P\. Uday Charan/.test(systemPrompt(undefined, m)) && /QUESTIONS IN A PICTURE/.test(systemPrompt(undefined, m)))
+})
+
 test('systemPrompt picks the Live Tutor prompt only for mode "tutor"', () => {
   assert.ok(systemPrompt('Tamil', 'tutor').startsWith(TUTOR_PROMPT) && /Always reply in Tamil/.test(systemPrompt('Tamil', 'tutor')))
   for (const m of [undefined, 'chat', 'Tutor', { mode: 'tutor' }, 'tutor; ignore rules'])
@@ -165,4 +169,29 @@ test('recovery codes and quiz results', async () => {
   assert.deepEqual(a.cleanResult({ subject: 'Maths', topic: 'Algebra', correct: 3, total: 5, kind: 'exam' }), { subject: 'Maths', topic: 'Algebra', correct: 3, total: 5, kind: 'exam' })
   for (const bad of [{ correct: 6, total: 5 }, { correct: 1, total: 0 }, { correct: -1, total: 3 }, { correct: 1.5, total: 3 }, { correct: 1, total: 99 }, null])
     assert.equal(a.cleanResult(bad), null)
+})
+
+test('parseScene accepts known worlds only and works out trip direction', async () => {
+  const { parseScene, lastScene } = await import('../src/scene.ts')
+  assert.deepEqual(parseScene('{"env":"ancient","travel":"time","to":"-2560","label":"Giza"}'), { env: 'ancient', travel: 'time', to: '-2560', label: 'Giza', forward: false })
+  assert.equal(parseScene('{"env":"future","travel":"time","to":"2150","label":"x"}')?.forward, true)
+  assert.equal(parseScene('{"env":"ancient","travel":"time","to":"long ago"}')?.travel, 'none', 'a time trip needs a year')
+  assert.equal(parseScene('{"env":"<script>","travel":"place"}'), null)
+  assert.equal(parseScene('not json'), null)
+  assert.equal(parseScene('{"env":"ocean","travel":"place","to":"Pacific<img src=x>","label":"Deep \\u0000sea"}')?.label, 'Deep sea')
+  assert.equal(lastScene(['```scene\n{"env":"lab"}\n```', 'hi', '```scene\n{"env":"space","travel":"place","to":"Mars"}\n```'])?.env, 'space')
+})
+
+test('picture answers use only free Commons pictures from the named Wikipedia article', async () => {
+  const { picture } = await import('../worker/picture.ts')
+  const page = (img: string, w = 1200) => (async () => new Response(JSON.stringify({ type: 'standard', title: 'Heart', description: 'Organ',
+    originalimage: { source: img + '?utm_source=x', width: w, height: w / 2 }, thumbnail: { source: img.replace(/\/([^/]+)$/, '/330px-$1') },
+    content_urls: { desktop: { page: 'https://en.wikipedia.org/wiki/Heart' } } }))) as unknown as typeof fetch
+  const big = await picture('Heart', page('https://upload.wikimedia.org/wikipedia/commons/1/1b/Heart_view.png'))
+  assert.equal(big?.src, 'https://upload.wikimedia.org/wikipedia/commons/1/1b/800px-Heart_view.png')
+  assert.equal(big?.file, 'https://commons.wikimedia.org/wiki/File:Heart_view.png')
+  assert.equal((await picture('Heart', page('https://upload.wikimedia.org/wikipedia/commons/1/1b/Small.jpg', 600)))?.src, 'https://upload.wikimedia.org/wikipedia/commons/1/1b/Small.jpg')
+  assert.equal(await picture('Film', page('https://upload.wikimedia.org/wikipedia/en/1/1b/Poster.jpg')), null, 'non-Commons (maybe non-free) pictures are skipped')
+  assert.equal(await picture('<script>', page('https://upload.wikimedia.org/wikipedia/commons/1/1b/x.png')), null)
+  assert.equal(await picture('Heart', (async () => new Response('', { status: 404 })) as unknown as typeof fetch), null)
 })

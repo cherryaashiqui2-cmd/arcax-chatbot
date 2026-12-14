@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { CopyButton, Markdown } from './Markdown'
 import type { Me } from './main'
 import type { Profile } from '../shared/profile'
 import { RecoveryCode } from './Login'
 import { Home, ProfileCard, ProfileForm, ProgressPage, ToolForm, ToolGrid } from './Pages'
 import Robot, { type RobotState } from './Robot'
+import { lastScene, type Scene } from './scene'
+
+const World = lazy(() => import('./World')) // three.js world: loads only in the Live Tutor
 import { isStudent, TOOLS, type Tool } from './tools'
 import { ChatActions } from './Widgets'
 import { LANGUAGES } from '../shared/chat-core'
@@ -54,6 +57,14 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
   const [listening, setListening] = useState(false)
   const [reaction, setReaction] = useState<RobotState | null>(null) // short robot reaction to a quiz answer
   const [atBoard, setAtBoard] = useState(false) // the robot is drawing a diagram on a board in the lesson
+  // 3D learning world: on by default except for reduced motion or low-memory devices
+  const [world3d, setWorld3d] = usePersisted(k + 'world3d', !matchMedia('(prefers-reduced-motion: reduce)').matches && ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) >= 4)
+  const [trip, setTrip] = useState<{ scene: Scene; id: number } | null>(null) // latest travel started by a fresh tutor reply
+  useEffect(() => {
+    const on = (e: Event) => setTrip(t => ({ scene: (e as CustomEvent<Scene>).detail, id: (t?.id ?? 0) + 1 }))
+    window.addEventListener('xplnr-scene', on)
+    return () => window.removeEventListener('xplnr-scene', on)
+  }, [])
   useEffect(() => {
     const on = (e: Event) => setAtBoard((e as CustomEvent<boolean>).detail)
     window.addEventListener('xplnr-drawing', on)
@@ -88,6 +99,8 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
 
   const active = convs.find(c => c.id === activeId) ?? null
   const mode: Mode = active?.mode ?? newMode
+  const tripChat = useRef(activeId)
+  useEffect(() => { if (tripChat.current !== activeId) { tripChat.current = activeId; if (trip && !busy) setTrip(null) } }, [activeId]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (mode === 'tutor' && tutorVoice && naturalVoice) loadNeural() }, [mode, tutorVoice, naturalVoice]) // get the voice ready before the first lesson
   const langCode = LANGUAGES.find(l => l.name === language)?.code ?? ''
 
@@ -314,6 +327,8 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
   const robotState: RobotState = reaction ?? (listening ? 'listening' : busy && !stream?.text ? 'thinking' : drawing ? 'drawing'
     : speaking || (busy && mode === 'tutor') ? 'talking' : 'idle')
   const showHome = !page && !active && mode === 'chat' && !busy
+  const inWorld = world3d && mode === 'tutor' && !page
+  const worldScene = trip?.scene ?? lastScene(messages.map(m => m.content))
   const nav: { id: string; icon: string; label: string; on: boolean; go: () => void }[] = [
     { id: 'home', icon: '🏠', label: 'Home', on: showHome, go: () => newChat() },
     { id: 'tutor', icon: '✏️', label: 'Tutor', on: !page && mode === 'tutor', go: () => newChat('tutor') },
@@ -365,7 +380,14 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
       </aside>
       {sidebarOpen && <div className="scrim" onClick={() => setSidebarOpen(false)} />}
 
-      <main className="main">
+      <main className={`main ${inWorld ? 'in-world' : ''}`}>
+        {inWorld && (
+          <Suspense fallback={null}>
+            <World className="world-bg" env={worldScene?.env ?? 'classroom'} robotState={atBoard ? 'drawing' : robotState}
+              trip={trip && trip.scene.travel !== 'none' ? { kind: trip.scene.travel, to: trip.scene.to, label: trip.scene.label, forward: trip.scene.forward } : null}
+              tripId={trip?.id ?? 0} />
+          </Suspense>
+        )}
         <header className="topbar">
           <button className="icon menu" aria-label="Open conversation history" onClick={() => setSidebarOpen(true)}>☰</button>
           <h1 className="title">{title}</h1>
@@ -528,6 +550,9 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
               <select value={theme} onChange={e => setTheme(e.target.value as Theme)}>
                 <option value="system">Match my device</option><option value="dark">Dark</option><option value="light">Light</option>
               </select>
+            </label>
+            <label className="row">3D learning world (Live Tutor)
+              <input type="checkbox" checked={world3d} onChange={e => setWorld3d(e.target.checked)} />
             </label>
             {speechSupported && <fieldset className="voice-set"><legend>🔊 Voice</legend>
               <label className="row">Voice

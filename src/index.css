@@ -388,3 +388,28 @@ select { background: var(--panel2); border: 1px solid var(--line); border-radius
 .robot-dock.at-board > :first-child { opacity: 0; transform: scale(.6); transition: opacity .3s, transform .3s; } /* it walked over to the board */
 .robot-dock > :first-child { transition: opacity .3s, transform .3s; }
 @media (max-width: 640px) { .board-robot { right: -14px; bottom: -24px; transform: scale(.7); transform-origin: bottom right; } }
+
+/* ---- 3D learning world: the Live Tutor happens inside it; lesson panels are frosted glass on top ---- */
+.main.in-world { position: relative; isolation: isolate; }
+.world-bg { position: absolute; inset: 0; z-index: 0; }
+.main.in-world > :not(.world-bg) { position: relative; z-index: 1; }
+.in-world .topbar { background: color-mix(in srgb, var(--bg) 55%, transparent); }
+.in-world .scroll { pointer-events: none; } /* empty areas let drags reach the world (look around) */
+.in-world .scroll > *, .in-world .thread > * { pointer-events: auto; }
+.in-world .thread { pointer-events: none; }
+.in-world .msg.assistant .bubble, .in-world .tutor-empty .board, .in-world .tutor-empty .suggestions .chip, .in-world .inputwrap {
+  background: color-mix(in srgb, var(--panel) 80%, transparent); backdrop-filter: blur(14px) saturate(1.2); -webkit-backdrop-filter: blur(14px) saturate(1.2); }
+.in-world .robot-dock { background: none; }
+.in-world .robot-dock > [data-state], .in-world .tutor-empty > [data-state] { display: none; } /* the robot stands in the world instead */
+.in-world .tutor-empty { min-height: 0; padding-top: 18vh; }
+.scene-chip { display: inline-block; margin: 0 0 10px; padding: 6px 14px; border-radius: 99px; font-weight: 700; font-size: 14px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); }
+
+/* Picture answers (free Wikimedia Commons pictures) */
+.pic-answer { margin: 12px 0; max-width: 520px; border-radius: 14px; overflow: hidden; background: var(--surface, rgba(127,127,127,.08)); border: 1px solid rgba(127,127,127,.25); }
+.pic-answer img { display: block; width: 100%; height: auto; max-height: 420px; object-fit: contain; background: #0001; }
+.pic-answer figcaption { padding: 8px 12px; font-size: 14px; line-height: 1.4; }
+.pic-answer small { opacity: .75; }
+.pic-answer.loading { height: 220px; animation: pic-pulse 1.2s ease-in-out infinite; }
+@keyframes pic-pulse { 50% { opacity: .5 } }
+@media (prefers-reduced-motion: reduce) { .pic-answer.loading { animation: none; } }
