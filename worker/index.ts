@@ -19,9 +19,16 @@ interface Env {
   AI_API_KEY?: string // secret: set with `wrangler secret put AI_API_KEY`, never commit
   AI_OPENAI_MODEL?: string
   AI_REASONING_EFFORT?: string // e.g. "low" for reasoning models such as gpt-oss; sent only when set
+  OPENROUTER_API_KEY?: string // secret, optional: free OpenRouter models, tried after the provider above
 }
 
 const DEFAULT_MODEL = '@cf/google/gemma-4-26b-a4b-it'
+// Other free Workers AI models, tried in order when one is busy or fails. vision: can read pictures.
+const BACKUP_MODELS = [
+  { id: '@cf/meta/llama-3.3-70b-instruct-fp8-fast', vision: false },
+  { id: '@cf/meta/llama-4-scout-17b-16e-instruct', vision: true },
+  { id: '@cf/mistralai/mistral-small-3.1-24b-instruct', vision: true },
+]
 const MAX_TOKENS = 4096 // study answers with a flowchart run long
 
 const json = (status: number, error: string) =>
@@ -160,40 +167,42 @@ async function chat(request: Request, env: Env, ip: string, ctx: { profile: Prof
       : { role, content })]
   if (hasImages && !env.AI) return json(503, 'Picture questions are not available on this server.')
 
-  try {
-    let upstream: ReadableStream<Uint8Array> | null = null
-    if (!hasImages && env.AI_BASE_URL && env.AI_API_KEY) {
-      const res = await fetch(`${env.AI_BASE_URL.replace(/\/$/, '')}/chat/completions`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${env.AI_API_KEY}` },
-        body: JSON.stringify({
-          model: env.AI_OPENAI_MODEL, messages, stream: true, max_tokens: MAX_TOKENS,
-          ...(env.AI_REASONING_EFFORT && { reasoning_effort: env.AI_REASONING_EFFORT }),
-        }),
-      }).catch(e => { console.error('provider fetch failed', String(e)); return null })
-      if (res?.ok && res.body) upstream = res.body
-      else if (res) console.error('provider error', res.status, (await res.text()).slice(0, 500))
-      // Provider down or over its free limit: fall back to Workers AI below when it is bound.
-      if (!upstream && !env.AI) return json(res?.status === 429 ? 429 : 503, res?.status === 429
-        ? 'The AI provider is rate-limiting requests. Please try again shortly.'
-        : 'The AI service is currently unavailable. Please try again later.')
-    }
-    if (!upstream && env.AI) {
-      const model = env.AI_MODEL || DEFAULT_MODEL
-      // Gemma 4 "thinks" by default; its hidden reasoning can use the whole token budget and leave an empty answer.
-      const noThinking = /gemma-4/.test(model) ? { chat_template_kwargs: { enable_thinking: false } } : {}
-      upstream = await env.AI.run(model, { messages, stream: true, max_tokens: MAX_TOKENS, ...noThinking }) as ReadableStream<Uint8Array>
-    }
-    if (!upstream) return json(503, 'The AI service is not configured on the server yet.')
-    return new Response(sseToText(upstream), {
-      headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' },
-    })
-  } catch (e) {
-    const msg = String((e as Error)?.message ?? e)
-    console.error('ai error', msg)
-    // Workers AI free allocation exhausted (10,000 neurons/day) or paid-only model.
-    if (/neuron|quota|capacity|429|5035|403/i.test(msg)) return json(429, 'Today\'s free AI usage limit has been reached. Please try again later.')
-    return json(503, 'The AI service is currently unavailable. Please try again later.')
+  // Free providers in order; on any failure (busy, over its free limit, down) the next one is tried.
+  const keyed = [
+    env.AI_BASE_URL && env.AI_API_KEY && { url: env.AI_BASE_URL, key: env.AI_API_KEY, model: env.AI_OPENAI_MODEL, effort: env.AI_REASONING_EFFORT },
+    env.OPENROUTER_API_KEY && { url: 'https://openrouter.ai/api/v1', key: env.OPENROUTER_API_KEY, model: 'openrouter/free' }, // picks any free model
+  ].filter(p => !!p)
+  let upstream: ReadableStream<Uint8Array> | null = null, limited = false
+  if (!hasImages) for (const p of keyed) {
+    const res = await fetch(`${p.url.replace(/\/$/, '')}/chat/completions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${p.key}` },
+      body: JSON.stringify({ model: p.model, messages, stream: true, max_tokens: MAX_TOKENS, ...('effort' in p && p.effort && { reasoning_effort: p.effort }) }),
+    }).catch(e => { console.error('provider fetch failed', p.url, String(e)); return null })
+    if (res?.ok && res.body) { upstream = res.body; break }
+    if (res) { limited ||= res.status === 429; console.error('provider error', p.url, res.status, (await res.text()).slice(0, 300)) }
   }
+  if (!upstream && env.AI) {
+    const models = [{ id: env.AI_MODEL || DEFAULT_MODEL, vision: true }, ...BACKUP_MODELS].filter(m => m.vision || !hasImages)
+    for (const m of models) {
+      try {
+        // Gemma 4 "thinks" by default; its hidden reasoning can use the whole token budget and leave an empty answer.
+        const noThinking = /gemma-4/.test(m.id) ? { chat_template_kwargs: { enable_thinking: false } } : {}
+        upstream = await env.AI.run(m.id, { messages, stream: true, max_tokens: MAX_TOKENS, ...noThinking }) as ReadableStream<Uint8Array>
+        break
+      } catch (e) {
+        const msg = String((e as Error)?.message ?? e)
+        console.error('workers ai error', m.id, msg)
+        // the free allocation (10,000 neurons/day) is shared by every model: no point trying the others
+        if (/neuron|quota|daily/i.test(msg)) { limited = true; break }
+      }
+    }
+  }
+  if (!upstream && limited) return json(429, 'Today\'s free AI usage limit has been reached. Please try again later.')
+  if (!upstream && (env.AI || keyed.length)) return json(503, 'The AI service is busy right now. Please try again in a moment.')
+  if (!upstream) return json(503, 'The AI service is not configured on the server yet.')
+  return new Response(sseToText(upstream), {
+    headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' },
+  })
 }
 

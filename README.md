@@ -73,11 +73,14 @@ npm run preview    # full stack via wrangler; Workers AI needs `npx wrangler log
 1. Create a free key at https://console.groq.com/keys.
 2. Cloudflare dashboard → Workers & Pages → arcax-chatbot → Settings → Variables and Secrets → Add → type **Secret**, name `AI_API_KEY`, paste the key → Deploy.
 
-If Groq fails or hits its free limit, each request falls back to Workers AI automatically. To use another OpenAI-compatible provider, change those three vars in `wrangler.toml` (not in the dashboard: `wrangler deploy` replaces dashboard plain-text vars; secrets are kept).
+Optional second free provider: **OpenRouter** (no card needed; its `openrouter/free` router picks any free model). Create a key at https://openrouter.ai/keys and add it the same way as a Secret named `OPENROUTER_API_KEY`.
+
+Each request tries, in order: Groq → OpenRouter → Workers AI (Gemma 4, then Llama 3.3 70B, Llama 4 Scout and Mistral Small 3.1 if a model is busy). Any provider without a key is skipped. Pictures go straight to the Workers AI models that can see. To use another OpenAI-compatible provider, change those three vars in `wrangler.toml` (not in the dashboard: `wrangler deploy` replaces dashboard plain-text vars; secrets are kept).
 
 ## Free-tier limits (checked Dec 2026)
 - **Groq:** limits are per model; `openai/gpt-oss-120b` is listed at about 1,000 requests and 200K tokens per day. Check yours at console.groq.com/settings/limits.
-- **Workers AI:** 10,000 neurons/day free, reset at 00:00 UTC. When it runs out, users see "Today's free AI usage limit has been reached." With this model, that's very roughly a few hundred short replies a day. Some newer models require the paid plan, which is why this one was chosen.
+- **OpenRouter:** free models allow about 20 requests a minute and 50 a day per key (1,000 a day once $10 of credit has ever been bought).
+- **Workers AI:** 10,000 neurons/day free, shared by all its models, reset at 00:00 UTC. When it runs out, users see "Today's free AI usage limit has been reached." With this model, that's very roughly a few hundred short replies a day. Some newer models require the paid plan, which is why this one was chosen.
 - **Workers:** 100,000 requests/day, 10 ms CPU per request (waiting on the AI doesn't count). Static asset requests are free and unlimited.
 
 ## Security & privacy
