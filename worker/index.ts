@@ -6,29 +6,23 @@ import { cleanProfile, profileContext, type Profile, type WeakTopic } from '../s
 
 export { UserStore } from './accounts'
 export { ClassRoom } from './classroom'
+export { ProviderLimits } from './limits'
+import type { ProviderLimits } from './limits'
 import type { ClassRoom } from './classroom'
 import { SERVERS, type Server } from './class-core'
+import { blockedUntil, limitGroup, providers, tryOrder } from './providers'
 
 interface Env {
   USERS: DurableObjectNamespace<UserStore> // one private store per account (wrangler.toml)
   CLASSES: DurableObjectNamespace<ClassRoom> // one live 3D classroom per server (India, Western)
   AI?: { run(model: string, input: unknown): Promise<unknown> } // Workers AI binding (wrangler.toml)
-  AI_MODEL?: string // Workers AI model id
-  // Optional OpenAI-compatible provider (Groq, OpenRouter, Gemini...). Used instead of Workers AI when both are set.
-  AI_BASE_URL?: string
-  AI_API_KEY?: string // secret: set with `wrangler secret put AI_API_KEY`, never commit
-  AI_OPENAI_MODEL?: string
-  AI_REASONING_EFFORT?: string // e.g. "low" for reasoning models such as gpt-oss; sent only when set
-  OPENROUTER_API_KEY?: string // secret, optional: free OpenRouter models, tried after the provider above
+  LIMITS: DurableObjectNamespace<ProviderLimits> // which AI providers are used up, until when
+  AI_MODEL?: string // main Workers AI model id
+  AI_API_KEY?: string // secret, optional: Groq (see worker/providers.ts). Never commit keys.
+  OPENROUTER_API_KEY?: string // secret, optional: OpenRouter's free models
+  AI_BASE_URL?: string // local tests only: a stand-in server for Groq
 }
 
-const DEFAULT_MODEL = '@cf/google/gemma-4-26b-a4b-it'
-// Other free Workers AI models, tried in order when one is busy or fails. vision: can read pictures.
-const BACKUP_MODELS = [
-  { id: '@cf/meta/llama-3.3-70b-instruct-fp8-fast', vision: false },
-  { id: '@cf/meta/llama-4-scout-17b-16e-instruct', vision: true },
-  { id: '@cf/mistralai/mistral-small-3.1-24b-instruct', vision: true },
-]
 const MAX_TOKENS = 4096 // study answers with a flowchart run long
 
 const json = (status: number, error: string) =>
@@ -158,49 +152,54 @@ async function chat(request: Request, env: Env, ip: string, ctx: { profile: Prof
   try { body = await request.json() } catch { return json(400, 'Invalid JSON') }
   const v = validateMessages(body)
   if ('error' in v) return json(400, v.error)
-  // Pictures go to the Workers AI model (Gemma 4 has vision) as OpenAI-style content parts.
+  // Pictures go as OpenAI-style content parts, only to providers that can read them.
   const hasImages = !!v.messages[v.messages.length - 1].images
   const messages = [{ role: 'system', content: systemPrompt((body as { language?: unknown }).language, (body as { mode?: unknown }).mode,
     ctx.profile?.category, profileContext(ctx.profile, ctx.weak)) },
     ...v.messages.map(({ role, content, images }) => images
       ? { role, content: [{ type: 'text', text: content }, ...images.map(url => ({ type: 'image_url', image_url: { url } }))] }
       : { role, content })]
-  if (hasImages && !env.AI) return json(503, 'Picture questions are not available on this server.')
+  if (hasImages && !providers(env).some(p => p.vision)) return json(501, 'Picture questions are not available on this server.')
 
-  // Free providers in order; on any failure (busy, over its free limit, down) the next one is tried.
-  const keyed = [
-    env.AI_BASE_URL && env.AI_API_KEY && { url: env.AI_BASE_URL, key: env.AI_API_KEY, model: env.AI_OPENAI_MODEL, effort: env.AI_REASONING_EFFORT },
-    env.OPENROUTER_API_KEY && { url: 'https://openrouter.ai/api/v1', key: env.OPENROUTER_API_KEY, model: 'openrouter/free' }, // picks any free model
-  ].filter(p => !!p)
-  let upstream: ReadableStream<Uint8Array> | null = null, limited = false
-  if (!hasImages) for (const p of keyed) {
-    const res = await fetch(`${p.url.replace(/\/$/, '')}/chat/completions`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${p.key}` },
-      body: JSON.stringify({ model: p.model, messages, stream: true, max_tokens: MAX_TOKENS, ...('effort' in p && p.effort && { reasoning_effort: p.effort }) }),
-    }).catch(e => { console.error('provider fetch failed', p.url, String(e)); return null })
-    if (res?.ok && res.body) { upstream = res.body; break }
-    if (res) { limited ||= res.status === 429; console.error('provider error', p.url, res.status, (await res.text()).slice(0, 300)) }
-  }
-  if (!upstream && env.AI) {
-    const models = [{ id: env.AI_MODEL || DEFAULT_MODEL, vision: true }, ...BACKUP_MODELS].filter(m => m.vision || !hasImages)
-    for (const m of models) {
+  // Free providers in order (worker/providers.ts); on any failure the next one is tried, and used-up ones are skipped until they reset.
+  const all = providers(env)
+  const limits = env.LIMITS.get(env.LIMITS.idFromName('global'))
+  const blocked: Record<string, number> = await limits.get().catch(() => ({}))
+  const order = tryOrder(all, blocked, hasImages)
+  let upstream: ReadableStream<Uint8Array> | null = null, busy = false
+  for (const p of order) {
+    let until: number | null = null
+    if (p.kind === 'openai') {
+      const res = await fetch(`${p.url.replace(/\/$/, '')}/chat/completions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${p.key}` },
+        body: JSON.stringify({ model: p.model, messages, stream: true, max_tokens: MAX_TOKENS, ...p.extra }),
+      }).catch(e => { console.error('provider fetch failed', p.id, String(e)); return null })
+      if (res?.ok && res.body) { upstream = res.body; break }
+      if (res) {
+        const body = (await res.text()).slice(0, 500)
+        console.error('provider error', p.id, res.status, body)
+        until = blockedUntil(res.status, res.headers, body)
+      }
+    } else {
       try {
         // Gemma 4 "thinks" by default; its hidden reasoning can use the whole token budget and leave an empty answer.
-        const noThinking = /gemma-4/.test(m.id) ? { chat_template_kwargs: { enable_thinking: false } } : {}
-        upstream = await env.AI.run(m.id, { messages, stream: true, max_tokens: MAX_TOKENS, ...noThinking }) as ReadableStream<Uint8Array>
+        const noThinking = /gemma-4/.test(p.model) ? { chat_template_kwargs: { enable_thinking: false } } : {}
+        upstream = await env.AI!.run(p.model, { messages, stream: true, max_tokens: MAX_TOKENS, ...noThinking }) as ReadableStream<Uint8Array>
         break
       } catch (e) {
         const msg = String((e as Error)?.message ?? e)
-        console.error('workers ai error', m.id, msg)
-        // the free allocation (10,000 neurons/day) is shared by every model: no point trying the others
-        if (/neuron|quota|daily/i.test(msg)) { limited = true; break }
+        console.error('workers ai error', p.model, msg)
+        until = blockedUntil(0, new Headers(), msg) // only "used up" errors count; "busy" ones just move on
       }
     }
+    if (until) await limits.block(limitGroup(p), until).catch(() => {})
+    else busy = true
   }
-  if (!upstream && limited) return json(429, 'Today\'s free AI usage limit has been reached. Please try again later.')
-  if (!upstream && (env.AI || keyed.length)) return json(503, 'The AI service is busy right now. Please try again in a moment.')
-  if (!upstream) return json(503, 'The AI service is not configured on the server yet.')
+  // every provider is used up (none merely busy): say so instead of "busy", which the app would retry
+  if (!upstream && all.length && !busy) return json(429, 'Today\'s free AI usage limit has been reached. Please try again later.')
+  if (!upstream && all.length) return json(503, 'The AI service is busy right now. Please try again in a moment.')
+  if (!upstream) return json(501, 'The AI service is not configured on the server yet.')
   return new Response(sseToText(upstream), {
     headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' },
   })

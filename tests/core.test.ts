@@ -233,3 +233,45 @@ test('live classroom accepts only states and the fixed friendly phrases (no free
   for (const bad of ['{"t":"say","k":"you are dumb"}', '{"t":"say","text":"hello"}', '{"t":"state","s":"admin"}', '{"t":"say","k":"__proto__"}', 'not json', 'x'.repeat(300), 42])
     assert.equal(classMessage(bad), null)
 })
+
+import { blockedUntil, limitGroup, providers, tryOrder } from '../worker/providers.ts'
+const ALL = { AI_API_KEY: 'g', OPENROUTER_API_KEY: 'o', AI: {} }
+const ids = (env: object, blocked = {}, images = false, now = 1000) => tryOrder(providers(env), blocked, images, now).map(p => p.id)
+
+test('providers: fastest first, Workers AI last, only those with a key', () => {
+  assert.deepEqual(ids(ALL), ['groq:gpt-oss-120b', 'groq:gpt-oss-20b', 'openrouter:free', 'workers:@cf/google/gemma-4-26b-a4b-it',
+    'workers:@cf/meta/llama-3.3-70b-instruct-fp8-fast', 'workers:@cf/meta/llama-4-scout-17b-16e-instruct', 'workers:@cf/mistralai/mistral-small-3.1-24b-instruct'])
+  assert.deepEqual(ids({ AI: {} })[0], 'workers:@cf/google/gemma-4-26b-a4b-it') // no keys: Workers AI only
+  assert.deepEqual(ids({}), [])
+  assert.ok(providers(ALL).every(p => p.kind !== 'openai' || !JSON.stringify(p).includes('undefined')))
+  assert.deepEqual((providers(ALL)[2] as { extra?: object }).extra, { provider: { data_collection: 'deny' } }) // OpenRouter: no providers that keep prompts
+})
+
+test('providers: used-up ones are skipped until their reset time', () => {
+  const groq = { 'groq:gpt-oss-120b': 5000 }
+  assert.equal(ids(ALL, groq, false, 1000)[0], 'groq:gpt-oss-20b')
+  assert.equal(ids(ALL, groq, false, 6000)[0], 'groq:gpt-oss-120b') // reset time passed
+  // one Workers AI entry covers every Workers AI model (they share one free allowance)
+  assert.equal(limitGroup(providers(ALL)[4]), 'workers')
+  assert.deepEqual(ids(ALL, { workers: 5000 }), ['groq:gpt-oss-120b', 'groq:gpt-oss-20b', 'openrouter:free'])
+})
+
+test('providers: pictures only go to those that can read them', () => {
+  assert.deepEqual(ids(ALL, {}, true), ['openrouter:free', 'workers:@cf/google/gemma-4-26b-a4b-it',
+    'workers:@cf/meta/llama-4-scout-17b-16e-instruct', 'workers:@cf/mistralai/mistral-small-3.1-24b-instruct'])
+  assert.deepEqual(ids({ AI_API_KEY: 'g' }, {}, true), [])
+})
+
+test('blockedUntil reads reset times and ignores errors that are not about limits', () => {
+  const h = (o: Record<string, string> = {}) => new Headers(o)
+  const now = Date.UTC(2026, 11, 15, 10)
+  assert.equal(blockedUntil(500, h(), 'internal error', now), null)
+  assert.equal(blockedUntil(0, h(), 'Capacity temporarily exceeded, please try again', now), null) // busy, not used up
+  assert.equal(blockedUntil(429, h({ 'retry-after': '30' }), '', now), now + 30_000)
+  assert.equal(blockedUntil(429, h({ 'x-ratelimit-reset-requests': '2m59.5s' }), '', now), now + 179_500)
+  assert.equal(blockedUntil(429, h({ 'x-ratelimit-reset': String(now + 5000) }), '', now), now + 5000) // OpenRouter, ms
+  assert.equal(blockedUntil(429, h(), 'Rate limit reached on requests per day (RPD)', now), Date.UTC(2026, 11, 16)) // next UTC midnight
+  assert.equal(blockedUntil(0, h(), 'you have used up your daily free allocation of 10,000 neurons', now), Date.UTC(2026, 11, 16))
+  assert.equal(blockedUntil(429, h(), '', now), now + 60_000) // no hint: one minute
+  assert.equal(blockedUntil(429, h({ 'retry-after': '999999' }), '', now), now + 24 * 3600_000) // never more than a day
+})

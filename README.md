@@ -68,18 +68,34 @@ npm run preview    # full stack via wrangler; Workers AI needs `npx wrangler log
 
 **Option B: CLI.** `npx wrangler login`, then `npm run deploy`.
 
-### Groq (primary) + Workers AI (fallback)
-`wrangler.toml` already sets `AI_BASE_URL`, `AI_OPENAI_MODEL` and `AI_REASONING_EFFORT` for Groq. Groq is used only once the key exists:
-1. Create a free key at https://console.groq.com/keys.
-2. Cloudflare dashboard → Workers & Pages → arcax-chatbot → Settings → Variables and Secrets → Add → type **Secret**, name `AI_API_KEY`, paste the key → Deploy.
+### Free AI providers (worker/providers.ts)
+Each request tries these in order and uses the first that answers. A provider without its key is skipped:
 
-Optional second free provider: **OpenRouter** (no card needed; its `openrouter/free` router picks any free model). Create a key at https://openrouter.ai/keys and add it the same way as a Secret named `OPENROUTER_API_KEY`.
+| # | Provider and model | Secret | Pictures |
+|---|---|---|---|
+| 1 | Groq `openai/gpt-oss-120b` | `AI_API_KEY` | no |
+| 2 | Groq `openai/gpt-oss-20b` (separate daily limit) | `AI_API_KEY` | no |
+| 3 | OpenRouter `openrouter/free`, only providers that don't keep prompts (`data_collection: deny`) | `OPENROUTER_API_KEY` | yes |
+| 4 | Workers AI Gemma 4, then Llama 3.3 70B, Llama 4 Scout and Mistral Small 3.1 (no key) | none | Gemma, Scout, Mistral |
 
-Each request tries, in order: Groq → OpenRouter → Workers AI (Gemma 4, then Llama 3.3 70B, Llama 4 Scout and Mistral Small 3.1 if a model is busy). Any provider without a key is skipped. Pictures go straight to the Workers AI models that can see. To use another OpenAI-compatible provider, change those three vars in `wrangler.toml` (not in the dashboard: `wrangler deploy` replaces dashboard plain-text vars; secrets are kept).
+When a provider answers 429 or "quota exceeded", the `ProviderLimits` Durable Object records it as used up until its reset time (`retry-after` and rate-limit headers, otherwise the next 00:00 UTC for daily limits, or one minute). Requests skip it until then. Workers AI's models share one allowance, so they are blocked together. If every provider is busy, the server answers 503 and the app tries once more after 1.5 s before showing the error.
+
+To add a key: Cloudflare dashboard → Workers & Pages → arcax-chatbot → Settings → Variables and Secrets → Add → type **Secret** → name and value → Deploy. Never put keys in `wrangler.toml` or the code.
+
+Checked and left out (Dec 2026):
+- GitHub Models: retired 30 July 2026.
+- Mistral: the free plan has no API use.
+- Hugging Face: no free credits for free accounts.
+- NVIDIA: trial credits for prototyping only.
+- Cerebras: needs a card, and its credits expire.
+- Cohere: trial keys are for testing only.
+- Ollama Cloud: the free plan pays per token.
+- Google Gemini: free-tier prompts are used to improve Google products and may be read by human reviewers, and its terms forbid apps likely to be used by under-18s.
+- Groq's Qwen 3.8 27B: a "preview" model for evaluation only.
 
 ## Free-tier limits (checked Dec 2026)
-- **Groq:** limits are per model; `openai/gpt-oss-120b` is listed at about 1,000 requests and 200K tokens per day. Check yours at console.groq.com/settings/limits.
-- **OpenRouter:** free models allow about 20 requests a minute and 50 a day per key (1,000 a day once $10 of credit has ever been bought).
+- **Groq:** the published free limits are per model: `openai/gpt-oss-120b` and `openai/gpt-oss-20b` each allow 10 requests a minute, 100 a day and 200K tokens a day. See your own at console.groq.com/settings/limits.
+- **OpenRouter:** free models allow 20 requests a minute and 50 a day per account (1,000 a day once $10 of credit has ever been bought).
 - **Workers AI:** 10,000 neurons/day free, shared by all its models, reset at 00:00 UTC. When it runs out, users see "Today's free AI usage limit has been reached." With this model, that's very roughly a few hundred short replies a day. Some newer models require the paid plan, which is why this one was chosen.
 - **Workers:** 100,000 requests/day, 10 ms CPU per request (waiting on the AI doesn't count). Static asset requests are free and unlimited.
 

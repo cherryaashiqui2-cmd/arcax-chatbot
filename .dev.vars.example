@@ -1,5 +1,6 @@
 # Copy to .dev.vars for local `npm run preview` (never commit .dev.vars).
-# Only needed for the optional OpenAI-compatible provider; Workers AI needs no key.
-# AI_BASE_URL=https://api.groq.com/openai/v1
-# AI_API_KEY=your-key-here
-# AI_OPENAI_MODEL=llama-3.3-70b-versatile
+# Optional keys (worker/providers.ts); Workers AI needs no key.
+# AI_API_KEY=your-groq-key
+# OPENROUTER_API_KEY=your-openrouter-key
+# Tests only: send the Groq requests to a stand-in server instead
+# AI_BASE_URL=http://localhost:8799

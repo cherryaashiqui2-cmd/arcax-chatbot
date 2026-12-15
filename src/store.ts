@@ -116,12 +116,18 @@ export async function streamChat(messages: Message[], onText: (t: string) => voi
         : message || 'The AI service is currently unavailable. Please try again later.')
     }
   }
-  const res = await api('/api/chat', {
+  const ask = () => api('/api/chat', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ messages: clean, language, mode }),
     signal,
   })
+  let res = await ask()
+  if (res.status === 503) { // every AI model was busy: wait a moment and try once more before showing the error
+    await new Promise(r => setTimeout(r, 1500))
+    if (signal.aborted) throw new DOMException('Aborted', 'AbortError')
+    res = await ask()
+  }
   if (!res.ok || !res.body) {
     let msg = `The AI service is unavailable (HTTP ${res.status}).`
     try { msg = (await res.json()).error ?? msg } catch { /* non-JSON error page */ }
