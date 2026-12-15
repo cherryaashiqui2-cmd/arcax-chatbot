@@ -13,10 +13,12 @@
     "build:artifact": "tsc -b && vite build --base ./ --outDir dist-artifact && rm -f dist-artifact/_headers"
   },
   "dependencies": {
+    "@diffusionstudio/piper-wasm": "1.0.0",
     "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
     "@fontsource/kalam": "^5.3.1",
     "kokoro-js": "^1.2.1",
     "mermaid": "^12.4.1",
+    "onnxruntime-web": "1.22.0-dev.20250409-89f8206ba4",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

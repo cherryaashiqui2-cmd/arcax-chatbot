@@ -12,11 +12,28 @@ A free AI chatbot by **ARCAX TECHNOLOGIES**. It runs entirely on Cloudflare's fr
 ## Features
 **3D learning world:** Live Tutor lessons happen inside a three.js world (`src/World.tsx`, lazy-loaded): 14 environments (classroom, ancient, medieval, industrial, modern, future, space, ocean, forest, desert, mountains, city, lab, inside the body) with a physical sky, PBR lighting, fog and generated terrain, 360° look-around, the robot and a student avatar standing in it. The tutor starts a topic with a ```scene block (validated in `src/scene.ts`); new trips play a cut-scene: a time machine for history and the future (year counter) or a travel machine for places, with Skip. Off switch in Settings; off by default for reduced motion or low-memory devices.
 
-**Personal platform:** onboarding profile (name, category, class/board or profession, goals, language, style), editable in *My Profile* and sent to the AI as context · Home dashboard · Learning Centre for students (notes, important questions, MCQ quizzes, flashcards, formula sheets, mock exams, study schedules, chapter revision) and Work tools for others (writing, reports, research, plans, brainstorming, tasks, meetings) · interactive quizzes and flashcards · Progress page (accuracy, subjects, weak areas fed back to the AI, streak) · 3D robot (three.js, lazy-loaded) that thinks and talks with live captions in the Live Tutor, and draws labelled diagrams (```drawing SVG blocks, sanitised to plain shapes and text) on the board with a pen, its back turned · voice typing · the robot speaks in a sweet child voice ("XPLNR" is spoken as "Explainer") with pauses and emotional pitch/pace changes. In English this is the natural Kokoro-82M neural voice (`af_heart`, pitch-lifted), generated on the user's device in a Web Worker (`src/tts.worker.ts`); the ~90 MB model downloads once from Hugging Face and is cached by the browser, and the text never leaves the device. Until it is ready, on unsupported browsers and for other languages, the device voice is used. It can be turned off in Settings · forgot password via a one-time recovery code.
+**Personal platform:** onboarding profile (name, category, class/board or profession, goals, language, style), editable in *My Profile* and sent to the AI as context · Home dashboard · Learning Centre for students (notes, important questions, MCQ quizzes, flashcards, formula sheets, mock exams, study schedules, chapter revision) and Work tools for others (writing, reports, research, plans, brainstorming, tasks, meetings) · interactive quizzes and flashcards · Progress page (accuracy, subjects, weak areas fed back to the AI, streak) · 3D robot (three.js, lazy-loaded) that thinks and talks with live captions in the Live Tutor, and draws labelled diagrams (```drawing SVG blocks, sanitised to plain shapes and text) on the board with a pen, its back turned · voice typing · the robot speaks in a sweet child voice ("XPLNR" is spoken as "Explainer") with pauses and emotional pitch/pace changes. It uses a natural neural voice generated on the user's device in a Web Worker (`src/tts.worker.ts`, voices listed in `src/voices.ts`): Kokoro-82M for English, Hindi, Spanish, French and Portuguese (one ~90 MB model), and a Piper voice for Telugu, Tamil, Marathi, Gujarati, Kannada, Bengali, Urdu, German, Russian, Chinese and Arabic (~63-76 MB each). A language's model downloads from Hugging Face the first time it speaks and is cached by the browser; the text never leaves the device. Until it is ready, on unsupported browsers and for languages without one (Malayalam, Punjabi, Odia, Japanese, Indonesian), the device voice is used. It can be turned off in Settings · forgot password via a one-time recovery code.
 
 Study mode, ✏️ Live Tutor (whiteboard with handwritten notes and hand-drawn diagrams that draw themselves live, plus a plain-text explanation), 22 reply languages, read-aloud (voices come from the device), photo and file attachments (pictures, PDF, text and code files).
 
 New chat · multiple conversations · history sidebar · rename and delete · streaming replies with a typing indicator · Stop button · copy response · Markdown with code blocks and copy-code buttons · Retry on errors · clear messages when the AI is unavailable or rate-limited · dark, light or system theme · "Delete all" in Settings · Enter to send and Shift+Enter for a new line · mobile drawer layout · reduced-motion support.
+
+### Voice credits
+
+All voices were picked for licences that allow commercial use. Credit is required for some of them:
+
+- Kokoro-82M by hexgrad (Apache-2.0): English, Hindi, Spanish, French and Portuguese.
+- Piper voices from rhasspy/piper-voices on Hugging Face:
+  - Telugu `te_IN-padmavathi` (CC BY 4.0).
+  - Tamil, Marathi, Gujarati, Kannada and Bengali `*-google`, from Google's crowd-sourced speech datasets (CC BY-SA 4.0).
+  - Urdu `ur_PK-aegis_female` (MIT).
+  - German `de_DE-kerstin` (CC0).
+  - Russian `ru_RU-denis` (CC0).
+  - Chinese `zh_CN-chaowen` (CC0).
+  - Arabic `ar_JO-clartts`, from the ClArTTS corpus (CC BY 4.0).
+- Text to phonemes: espeak-ng (GPL-3.0) inside piper_phonemize (MIT), compiled to WebAssembly by diffusion-studio/piper-wasm (source: https://github.com/diffusion-studio/piper-wasm). It is shipped unmodified as a separate program that the app runs; its source is at that link.
+
+No commercially licensed Piper voice exists for Hindi (all of them are non-commercial), so Hindi uses Kokoro's `hf_alpha`.
 
 ## Project layout
 ```

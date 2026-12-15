@@ -13,7 +13,8 @@ import { isStudent, TOOLS, type Tool } from './tools'
 import { ChatActions } from './Widgets'
 import { LANGUAGES } from '../shared/chat-core'
 import { ACCEPT, addFiles } from './attachments'
-import { loadNeural, neural, neuralSupported, onNeural, type NeuralStatus } from './neural'
+import { loadNeural, neuralStatus, neuralSupported, onNeural } from './neural'
+import { VOICES, voiceKey } from './voices.ts'
 import { liveReader, onSentence, speak, speechSupported, stopSpeaking, voiceGender, voicesFor, voiceSettings } from './speech'
 import { api, applyTheme, newId, streamChat, titleFrom, useConversations, usePersisted, type Attachments, type Conversation, type Message, type Mode, type Theme } from './store'
 
@@ -48,8 +49,8 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
   const [expressive, setExpressive] = usePersisted(k + 'expressive', true)
   const [voiceRate, setVoiceRate] = usePersisted(k + 'voiceRate', 1)
   const [naturalVoice, setNaturalVoice] = usePersisted(k + 'naturalVoice', true)
-  const [voiceStatus, setVoiceStatus] = useState<NeuralStatus>({ ...neural })
-  useEffect(() => onNeural(setVoiceStatus), [])
+  const [, setVoiceTick] = useState(0)
+  useEffect(() => onNeural(() => setVoiceTick(t => t + 1)), [])
   Object.assign(voiceSettings, { expressive, rate: voiceRate, neural: naturalVoice }) // read by speech.ts when it speaks
   const [onboarded, setOnboarded] = usePersisted(k + 'onboarded', false)
   const [page, setPage] = useState<Page>(null)
@@ -107,8 +108,9 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
   const mode: Mode = active?.mode ?? newMode
   const tripChat = useRef(activeId)
   useEffect(() => { if (tripChat.current !== activeId) { tripChat.current = activeId; if (trip && !busy) setTrip(null) } }, [activeId]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (((mode === 'tutor' && tutorVoice) || mode === 'world') && naturalVoice) loadNeural() }, [mode, tutorVoice, naturalVoice]) // get the voice ready before the first lesson
   const langCode = LANGUAGES.find(l => l.name === language)?.code ?? ''
+  const voiceLang = langCode || 'en', voiceStatus = neuralStatus(voiceLang) // null: no natural voice for this language
+  useEffect(() => { if (((mode === 'tutor' && tutorVoice) || mode === 'world') && naturalVoice) loadNeural(voiceLang) }, [mode, tutorVoice, naturalVoice, voiceLang]) // get the voice ready before the first lesson
 
   useEffect(() => onSentence(setCaption), [])
 
@@ -353,7 +355,7 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
   const showHome = !page && !active && mode === 'chat' && !busy
   const inWorld = mode === 'world' && !page
   // no device voice for the chosen language (e.g. Telugu on some laptops): show the words instead of silence (decided once voices have loaded)
-  const noVoice = !!langCode && speechSupported && voiceCount > 0 && voicesFor(langCode).length === 0
+  const noVoice = !!langCode && speechSupported && voiceCount > 0 && voicesFor(langCode).length === 0 && !(naturalVoice && voiceStatus?.state === 'ready')
   const voiceOnly = inWorld && speechSupported && !subtitles && !noVoice // the guide is heard, not read
   // older chats saved without a scene: the place the student asked for
   const worldScene = trip?.scene ?? lastScene(messages.map(m => m.content)) ?? (inWorld ? messages.filter(m => m.role === 'user').map(m => guessScene(m.content)).findLast(Boolean) ?? null : null)
@@ -632,14 +634,15 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
                   <option value="0.85">Slow</option><option value="1">Normal</option><option value="1.15">Fast</option>
                 </select>
               </label>
-              <label className="row">Natural XPLNR voice (English)
-                <input type="checkbox" checked={naturalVoice} onChange={e => { setNaturalVoice(e.target.checked); if (e.target.checked) loadNeural() }} />
+              <label className="row">Natural XPLNR voice
+                <input type="checkbox" checked={naturalVoice} onChange={e => { setNaturalVoice(e.target.checked); if (e.target.checked) loadNeural(voiceLang) }} />
               </label>
-              {naturalVoice && <p className="muted small" role="status">{neuralSupported ? {
-                off: 'Downloads about 90 MB the first time it speaks, then works from your device. Your text never leaves your device for this.',
+              {naturalVoice && <p className="muted small" role="status">{!neuralSupported ? 'This browser can’t run the natural voice, so the device voice is used.'
+                : !voiceStatus ? `No natural voice for ${language} yet, so the device voice is used.` : {
+                off: `Downloads about ${VOICES[voiceKey(voiceLang)!].mb} MB the first time it speaks, then works from your device. Your text never leaves your device for this.`,
                 loading: `Getting my voice ready… ${voiceStatus.percent}% (one-time download). Using the device voice meanwhile.`,
                 ready: '✓ Natural voice ready.', slow: 'This device makes the natural voice too slowly, so the device voice is used to keep talking without pauses.', failed: "Couldn't load the natural voice on this device, so the device voice is used.",
-              }[voiceStatus.state] : 'This browser can’t run the natural voice, so the device voice is used.'}</p>}
+              }[voiceStatus.state]}</p>}
               <label className="row">Expressive (emotions)
                 <input type="checkbox" checked={expressive} onChange={e => setExpressive(e.target.checked)} />
               </label>

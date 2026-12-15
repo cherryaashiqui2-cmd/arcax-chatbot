@@ -1,11 +1,21 @@
-// The natural "XPLNR" voice: Kokoro (af_heart) generated on the device in a worker, then lifted in pitch to sound like a child.
+// The natural "XPLNR" voice, generated on the device in a worker (see tts.worker.ts), then lifted in pitch to sound like a child.
+// Each language with a natural voice (./voices.ts) has its own download and status.
 import type { FromWorker, ToWorker } from './tts.worker'
+import { voiceKey } from './voices.ts'
 
 export type NeuralStatus = { state: 'off' | 'loading' | 'ready' | 'failed' | 'slow'; percent: number }
-export const neural: NeuralStatus = { state: 'off', percent: 0 }
-const watchers = new Set<(s: NeuralStatus) => void>()
-export function onNeural(cb: (s: NeuralStatus) => void) { watchers.add(cb); return () => { watchers.delete(cb) } }
-const update = (s: Partial<NeuralStatus>) => { Object.assign(neural, s); watchers.forEach(w => w({ ...neural })) }
+const statuses = new Map<string, NeuralStatus>()
+let slow = false // this device makes sentences too slowly (any language)
+/** The natural voice status for a speech language like "te-IN"; null when that language has none. */
+export function neuralStatus(lang: string): NeuralStatus | null {
+  const k = voiceKey(lang)
+  if (!k) return null
+  const s = statuses.get(k) ?? { state: 'off', percent: 0 }
+  return slow && s.state === 'ready' ? { ...s, state: 'slow' } : s
+}
+const watchers = new Set<() => void>()
+export function onNeural(cb: () => void) { watchers.add(cb); return () => { watchers.delete(cb) } }
+const update = (k: string, s: Partial<NeuralStatus>) => { statuses.set(k, { ...(statuses.get(k) ?? { state: 'off', percent: 0 }), ...s }); watchers.forEach(w => w()) }
 
 export const neuralSupported = typeof Worker !== 'undefined' && typeof WebAssembly !== 'undefined' && typeof AudioContext !== 'undefined'
 let worker: Worker | null = null
@@ -13,16 +23,21 @@ let ctx: AudioContext | null = null
 let nextId = 0
 const waiting = new Map<number, (b: AudioBuffer | null) => void>()
 
-/** Starts the one-time download (cached by the browser afterwards). Safe to call often. */
-export function loadNeural() {
-  if (!neuralSupported || worker) return
-  update({ state: 'loading', percent: 0 })
-  worker = new Worker(new URL('./tts.worker.ts', import.meta.url), { type: 'module' })
+/** Starts the one-time download of that language's voice (cached by the browser afterwards). Safe to call often. */
+export function loadNeural(lang = 'en') {
+  const k = voiceKey(lang)
+  if (!neuralSupported || !k || (statuses.has(k) && statuses.get(k)!.state !== 'failed')) return
+  update(k, { state: 'loading', percent: 0 })
+  worker ??= start()
+  send({ type: 'load', lang: k })
+}
+function start() {
+  const worker = new Worker(new URL('./tts.worker.ts', import.meta.url), { type: 'module' })
   worker.onmessage = (e: MessageEvent<FromWorker>) => {
     const m = e.data
-    if (m.type === 'progress') update({ percent: m.percent })
-    else if (m.type === 'ready') update({ state: 'ready', percent: 100 })
-    else if (m.type === 'failed') { update({ state: 'failed' }); worker?.terminate(); worker = null }
+    if (m.type === 'progress') update(m.lang, { percent: m.percent })
+    else if (m.type === 'ready') update(m.lang, { state: 'ready', percent: 100 })
+    else if (m.type === 'failed') update(m.lang, { state: 'failed' })
     else {
       const done = waiting.get(m.id); waiting.delete(m.id)
       if (!done) return // cancelled
@@ -30,8 +45,8 @@ export function loadNeural() {
       const b = ctx.createBuffer(1, m.audio.length, m.rate); b.copyToChannel(m.audio as Float32Array<ArrayBuffer>, 0); done(b)
     }
   }
-  worker.onerror = () => { update({ state: 'failed' }); worker = null }
-  send({ type: 'load' })
+  worker.onerror = () => { statuses.forEach((s, k) => { if (s.state !== 'ready') update(k, { state: 'failed' }) }) }
+  return worker
 }
 const send = (m: ToWorker) => worker?.postMessage(m)
 
@@ -49,7 +64,7 @@ if (neuralSupported && typeof document !== 'undefined')
   for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, unlockAudio, { capture: true, passive: true })
 
 /** This device makes sentences too slowly to talk in time: use the device voice for the rest of the visit. */
-export function markSlow() { if (neural.state === 'ready') { update({ state: 'slow' }); cancelSynth() } }
+export function markSlow() { if (!slow) { slow = true; watchers.forEach(w => w()); cancelSynth() } }
 
 /** True once the browser lets the page play sound (waits briefly for a pending resume). */
 export async function audioRunning(): Promise<boolean> {
@@ -59,11 +74,12 @@ export async function audioRunning(): Promise<boolean> {
 }
 
 /** Generates one sentence (null if it failed: the caller falls back to the device voice). */
-export function synth(text: string, speed: number): Promise<AudioBuffer | null> {
-  if (neural.state !== 'ready' || !worker) return Promise.resolve(null)
+export function synth(text: string, speed: number, lang: string): Promise<AudioBuffer | null> {
+  const k = voiceKey(lang)
+  if (!k || neuralStatus(lang)?.state !== 'ready' || !worker) return Promise.resolve(null)
   unlockAudio()
   const id = ++nextId
-  return new Promise(res => { waiting.set(id, res); send({ type: 'say', id, text, speed }) })
+  return new Promise(res => { waiting.set(id, res); send({ type: 'say', id, text, speed, lang: k }) })
 }
 
 /** Plays a generated sentence; `pitch` > 1 raises it (and speeds it, which `synth`'s speed compensates). */

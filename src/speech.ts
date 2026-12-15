@@ -1,4 +1,4 @@
-import { audioRunning, cancelSynth, loadNeural, markSlow, neural, play, synth, unlockAudio } from './neural.ts'
+import { audioRunning, cancelSynth, loadNeural, markSlow, neuralStatus, play, synth, unlockAudio } from './neural.ts'
 // Read-aloud with the browser's free built-in voices (Web Speech API). No server, no cost.
 export const speechSupported = typeof globalThis.speechSynthesis !== 'undefined'
 // iPhone/Safari only speak after an utterance started inside a tap: do that on the first tap or key press.
@@ -187,8 +187,8 @@ function cancelAll() {
 function say(text: string, lang: string, preferred: string, onEnd?: () => void): boolean {
   lang ||= detectLang(text)
   const voice = pickVoice(lang, preferred)
-  const natural = voiceSettings.neural && base(lang) === 'en' // the natural voice speaks English only
-  if (natural) loadNeural()
+  const natural = voiceSettings.neural && !!neuralStatus(lang) // only languages with a natural voice (./voices.ts)
+  if (natural) loadNeural(lang)
   const parts = cueParts(text)
   if (!parts.length) { onEnd?.(); return false }
   parts.forEach((part, i) => {
@@ -201,7 +201,7 @@ function say(text: string, lang: string, preferred: string, onEnd?: () => void):
     // natural voice: raise the pitch by playing faster, and generate slower so the pace stays the same
     const pitch = NEURAL_PITCH * (1 + m.pitch * 0.3), tempo = (1 + m.rate) * voiceSettings.rate
     const item: Item = { u, text: part.text, pause: pauseAfter(part.text, part.para) + part.extra, cue: part.cue, onEnd: i === parts.length - 1 ? onEnd : undefined, pitch,
-      audio: natural && neural.state === 'ready' ? synth(part.text.replace(/XPLNR/gi, 'Explainer'), clamp(tempo / pitch, 0.5, 2)) : undefined }
+      audio: natural && neuralStatus(lang)?.state === 'ready' ? synth(part.text.replace(/XPLNR/gi, 'Explainer'), clamp(tempo / pitch, 0.5, 2), lang) : undefined }
     u.onstart = () => { emit(part.text); express(part.cue) }
     u.onend = u.onerror = () => finished(item)
     queue.push(item)
