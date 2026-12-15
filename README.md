@@ -93,6 +93,21 @@ Checked and left out (Dec 2026):
 - Google Gemini: free-tier prompts are used to improve Google products and may be read by human reviewers, and its terms forbid apps likely to be used by under-18s.
 - Groq's Qwen 3.8 27B: a "preview" model for evaluation only.
 
+### Friends and private chat (3D World)
+- **Public class chat:** stays the fixed safe phrases and emoji (students may be children).
+- **Friend requests:** sent from a classmate's name or by username. Typed private chat works only once both sides have accepted.
+- **Message filter (`worker/friends-core.ts`):** refuses phone numbers and long numbers, emails, links, social-media handles and "where do you live", plus rude words in English, Hindi and Telugu, including spaced-out, repeated-letter and l33t spellings. It is a word list, not a full moderation service.
+- **Storage:** each person's own account store keeps the newest 200 messages per friend.
+- **Invites:** friends can invite each other to their class server; an invite lasts 15 minutes.
+- **Block:** ends the friendship and stops messages.
+- **Report:** also blocks, and saves the reason plus the last 20 messages for review.
+
+**Reading reports:**
+1. Add a Secret `ADMIN_TOKEN` (any long random text, 16+ characters), the same way as the AI keys.
+2. Open them with `curl -H "Authorization: Bearer <ADMIN_TOKEN>" https://<your site>/api/admin/reports`.
+
+There is no admin page.
+
 ## Free-tier limits (checked Dec 2026)
 - **Groq:** the published free limits are per model: `openai/gpt-oss-120b` and `openai/gpt-oss-20b` each allow 10 requests a minute, 100 a day and 200K tokens a day. See your own at console.groq.com/settings/limits.
 - **OpenRouter:** free models allow 20 requests a minute and 50 a day per account (1,000 a day once $10 of credit has ever been bought).

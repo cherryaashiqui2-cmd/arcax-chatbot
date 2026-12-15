@@ -13,6 +13,7 @@ import { isStudent, TOOLS, type Tool } from './tools'
 import { ChatActions } from './Widgets'
 import { LANGUAGES } from '../shared/chat-core'
 import { ACCEPT, addFiles } from './attachments'
+import { FriendsPanel, useFriends } from './Friends'
 import { loadNeural, neuralStatus, neuralSupported, onNeural } from './neural'
 import { VOICES, voiceKey } from './voices.ts'
 import { liveReader, onSentence, speak, speechSupported, stopSpeaking, voiceGender, voicesFor, voiceSettings } from './speech'
@@ -361,6 +362,8 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
   const worldScene = trip?.scene ?? lastScene(messages.map(m => m.content)) ?? (inWorld ? messages.filter(m => m.role === 'user').map(m => guessScene(m.content)).findLast(Boolean) ?? null : null)
   const inClass = inWorld && !!user && (worldScene?.env ?? 'classroom') === 'classroom' // classmates meet in the 3D classroom
   const klass = useClassroom(inClass, classServer)
+  const friends = useFriends(inWorld && !!user) // requests, invites and messages arrive while in the 3D World
+  const [friendsOpen, setFriendsOpen] = useState(false)
   useEffect(() => { if (!inClass) setHand(false) }, [inClass])
   const raiseHand = () => { klass.send({ t: 'state', s: hand ? 'idle' : 'hand' }); setHand(!hand) }
   const nav: { id: string; icon: string; label: string; on: boolean; go: () => void }[] = [
@@ -439,8 +442,11 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
             <button className={`ghost small ${hand ? 'on' : ''}`} aria-pressed={hand} onClick={raiseHand}>✋ {hand ? 'Hand up' : 'Raise hand'}</button>
             {REACTIONS.map(r => <button key={r} className="ghost small emoji" aria-label={`React ${REACTION_EMOJI[r]}`} onClick={() => klass.send({ t: 'say', k: r })}>{REACTION_EMOJI[r]}</button>)}
             <button className="ghost small" aria-expanded={phrasesOpen} onClick={() => setPhrasesOpen(!phrasesOpen)}>💬 Say…</button>
+            <button className="ghost small" onClick={() => setFriendsOpen(true)}>👥 Friends{friends.pending > 0 && <span className="badge" aria-label={`${friends.pending} new`}>{friends.pending}</span>}</button>
           </div>
         )}
+        {inWorld && user && friendsOpen && <FriendsPanel me={user} classmates={inClass ? klass.members.map(m => m.name) : []} server={inClass ? klass.joined : null}
+          friends={friends} onClose={() => setFriendsOpen(false)} onJoin={s => { setClassServer(s); if (!inClass) newChat('world') }} />}
         {inClass && phrasesOpen && <div className="phrase-menu">{PHRASES.map(([key, text]) =>
           <button key={key} className="chip" onClick={() => { klass.send({ t: 'say', k: key }); setPhrasesOpen(false) }}>{text}</button>)}</div>}
         {(saveError || !loaded) && <div className={`banner ${saveError ? 'bad' : ''}`} role="status">{saveError ?? 'Loading your chats…'}</div>}

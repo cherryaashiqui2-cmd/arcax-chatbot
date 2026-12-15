@@ -5,6 +5,7 @@ import { DurableObject } from 'cloudflare:workers'
 
 import { cleanResult, hashPassword, LOCK_MS, MAX_CONVERSATIONS, MAX_FAILS, newRecoveryCode, normalizeCode, random, sameText, SESSION_DAYS, sha256 } from './auth-core'
 import type { Profile, WeakTopic } from '../shared/profile'
+import { INVITE_MS, type FriendState } from './friends-core'
 
 export class UserStore extends DurableObject {
   sql = this.ctx.storage.sql
@@ -19,7 +20,12 @@ export class UserStore extends DurableObject {
       CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, expires INTEGER);
       CREATE TABLE IF NOT EXISTS convs (id TEXT PRIMARY KEY, data TEXT, updated INTEGER);
       CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT);
-      CREATE TABLE IF NOT EXISTS results (id INTEGER PRIMARY KEY AUTOINCREMENT, subject TEXT, topic TEXT, correct INTEGER, total INTEGER, kind TEXT, at INTEGER);`)
+      CREATE TABLE IF NOT EXISTS results (id INTEGER PRIMARY KEY AUTOINCREMENT, subject TEXT, topic TEXT, correct INTEGER, total INTEGER, kind TEXT, at INTEGER);
+      CREATE TABLE IF NOT EXISTS friends (name TEXT PRIMARY KEY, state TEXT, at INTEGER);
+      CREATE TABLE IF NOT EXISTS dms (id INTEGER PRIMARY KEY AUTOINCREMENT, peer TEXT, mine INTEGER, text TEXT, at INTEGER, seen INTEGER DEFAULT 0);
+      CREATE INDEX IF NOT EXISTS dms_peer ON dms (peer, id);
+      CREATE TABLE IF NOT EXISTS invites (name TEXT PRIMARY KEY, server TEXT, at INTEGER);
+      CREATE TABLE IF NOT EXISTS reports (id INTEGER PRIMARY KEY AUTOINCREMENT, data TEXT, at INTEGER);`)
   }
 
   private account() {
@@ -141,6 +147,45 @@ export class UserStore extends DurableObject {
 
   remove(id: string) { this.sql.exec('DELETE FROM convs WHERE id = ?', id) }
   clear() { this.sql.exec('DELETE FROM convs') }
+
+  // ---- Friends (the Worker keeps both sides in step; see friends-core.ts) ----
+  exists() { return !!this.account() }
+  friendState(name: string): FriendState | null { return this.sql.exec<{ state: FriendState }>('SELECT state FROM friends WHERE name = ?', name).toArray()[0]?.state ?? null }
+  setFriend(name: string, state: FriendState | null) {
+    if (state) this.sql.exec('INSERT OR REPLACE INTO friends VALUES (?, ?, ?)', name, state, Date.now())
+    else this.sql.exec('DELETE FROM friends WHERE name = ?', name)
+    if (state !== 'friend') this.sql.exec('DELETE FROM invites WHERE name = ?', name)
+  }
+  friendCount() { return this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM friends WHERE state != 'blocked'").one().n }
+  /** Friends, requests, blocked names, open class invites and unread message counts. */
+  friendsInfo() {
+    this.sql.exec('DELETE FROM invites WHERE at < ?', Date.now() - INVITE_MS)
+    return {
+      people: this.sql.exec<{ name: string; state: FriendState }>('SELECT name, state FROM friends ORDER BY name').toArray(),
+      invites: this.sql.exec<{ name: string; server: string; at: number }>('SELECT name, server, at FROM invites ORDER BY at DESC').toArray(),
+      unread: Object.fromEntries(this.sql.exec<{ peer: string; n: number }>('SELECT peer, COUNT(*) AS n FROM dms WHERE mine = 0 AND seen = 0 GROUP BY peer').toArray().map(r => [r.peer, r.n])),
+    }
+  }
+  /** Stores one private message (keeps the newest 200 per friend). */
+  addDm(peer: string, mine: boolean, text: string) {
+    this.sql.exec('INSERT INTO dms (peer, mine, text, at, seen) VALUES (?, ?, ?, ?, ?)', peer, mine ? 1 : 0, text, Date.now(), mine ? 1 : 0)
+    this.sql.exec('DELETE FROM dms WHERE peer = ? AND id <= (SELECT id FROM dms WHERE peer = ? ORDER BY id DESC LIMIT 1 OFFSET 200)', peer, peer)
+  }
+  /** The newest 100 messages with one friend, oldest first; marks them read. */
+  dms(peer: string) {
+    this.sql.exec('UPDATE dms SET seen = 1 WHERE peer = ?', peer)
+    return this.sql.exec<{ id: number; mine: number; text: string; at: number }>('SELECT id, mine, text, at FROM dms WHERE peer = ? ORDER BY id DESC LIMIT 100', peer).toArray().reverse()
+  }
+  addInvite(name: string, server: string) { this.sql.exec('INSERT OR REPLACE INTO invites VALUES (?, ?, ?)', name, server, Date.now()) }
+  dropInvite(name: string) { this.sql.exec('DELETE FROM invites WHERE name = ?', name) }
+
+  // ---- Moderation inbox: only used in the store named "#reports", which no account can have ----
+  addReport(data: unknown) {
+    this.sql.exec('INSERT INTO reports (data, at) VALUES (?, ?)', JSON.stringify(data), Date.now())
+    this.sql.exec('DELETE FROM reports WHERE id <= (SELECT MAX(id) FROM reports) - 1000')
+  }
+  /** The newest 200 reports as a JSON array string. */
+  reports(): string { return JSON.stringify(this.sql.exec<{ id: number; data: string; at: number }>('SELECT id, data, at FROM reports ORDER BY id DESC LIMIT 200').toArray().map(r => ({ id: r.id, at: new Date(r.at).toISOString(), ...JSON.parse(r.data) })), null, 2) }
 
   /** Deletes everything this account holds. */
   async deleteAccount() { await this.ctx.storage.deleteAll(); this.init() }

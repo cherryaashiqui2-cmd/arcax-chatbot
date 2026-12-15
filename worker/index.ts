@@ -1,7 +1,8 @@
 import { picture } from './picture.ts'
 import { rateLimited, systemPrompt, sseToText, validateMessages } from '../shared/chat-core'
 import type { UserStore } from './accounts'
-import { cleanConversation, MAX_CONVERSATION_BYTES, SESSION_DAYS, USERNAME, validPassword } from './auth-core'
+import { cleanConversation, MAX_CONVERSATION_BYTES, sameText, SESSION_DAYS, USERNAME, validPassword } from './auth-core'
+import { friends, reportsStore } from './friends'
 import { cleanProfile, profileContext, type Profile, type WeakTopic } from '../shared/profile'
 
 export { UserStore } from './accounts'
@@ -21,6 +22,7 @@ interface Env {
   AI_API_KEY?: string // secret, optional: Groq (see worker/providers.ts). Never commit keys.
   OPENROUTER_API_KEY?: string // secret, optional: OpenRouter's free models
   AI_BASE_URL?: string // local tests only: a stand-in server for Groq
+  ADMIN_TOKEN?: string // secret, optional: lets the owner read safety reports at /api/admin/reports
 }
 
 const MAX_TOKENS = 4096 // study answers with a flowchart run long
@@ -77,6 +79,11 @@ export default {
         { 'set-cookie': cookie(`${username}.${secret}`, SESSION_DAYS * 86400) })
     }
 
+    if (pathname === '/api/admin/reports' && method === 'GET') { // the owner reviews chat reports with their own secret token
+      const token = /^Bearer (.{16,200})$/.exec(request.headers.get('authorization') ?? '')?.[1]
+      if (!env.ADMIN_TOKEN || !token || rateLimited('admin:' + ip, 10) || !sameText(token, env.ADMIN_TOKEN)) return json(403, 'Forbidden')
+      return new Response(await reportsStore(env).reports(), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
+    }
     const user = await currentUser(request, env)
     // 200 either way: "logged out" is not an error
     if (pathname === '/api/me' && method === 'GET') return ok(user
@@ -117,6 +124,7 @@ export default {
       const gender = (await user.store.profile())?.gender; if (gender) headers.set('x-class-gender', gender)
       return room.fetch(new Request(request.url, { headers }))
     }
+    if (pathname === '/api/friends' || pathname === '/api/friends/messages') return friends(request, env, user, url)
     if (pathname === '/api/image' && method === 'GET') {
       if (rateLimited('img:' + ip, 30)) return json(429, 'Too many pictures. Please wait a minute.')
       const pic = await picture(url.searchParams.get('q') ?? '')

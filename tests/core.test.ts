@@ -275,3 +275,12 @@ test('blockedUntil reads reset times and ignores errors that are not about limit
   assert.equal(blockedUntil(429, h(), '', now), now + 60_000) // no hint: one minute
   assert.equal(blockedUntil(429, h({ 'retry-after': '999999' }), '', now), now + 24 * 3600_000) // never more than a day
 })
+
+import { refuseMessage } from '../worker/friends-core.ts'
+test('private messages: normal study chat passes; contact details, links and rude words are refused', () => {
+  for (const ok of ['hi! want to study photosynthesis?', 'the pyramids were built around 2560 BC', 'I got 9/10 in the quiz 🎉', 'see you in class at 5', 'body fat and closer look at cells', 'నమస్కారం! ఎలా ఉన్నావు?', 'नमस्ते दोस्त'])
+    assert.equal(refuseMessage(ok), null, ok)
+  for (const bad of ['call me 98765 43210', 'my num is 9-8-7-6-5-4-3-2', 'mail me at kid@example.com', 'go to https://x.y', 'check site.com', 'add me on insta', 'my snap is @coolkid12',
+    'whats app me', 'where do you live?', 'you are stup1d', 'F U C K', 'fuuuuck', 'you chutiya', '', 'x'.repeat(301)])
+    assert.notEqual(refuseMessage(bad), null, bad)
+})
