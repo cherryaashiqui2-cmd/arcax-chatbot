@@ -269,7 +269,7 @@ export function sunLight(dir: THREE.Vector3, color: THREE.ColorRepresentation, i
   l.castShadow = true
   l.shadow.mapSize.set(1024, 1024)
   Object.assign(l.shadow.camera, { left: -span, right: span, top: span, bottom: -span, near: 1, far: 100 })
-  l.shadow.bias = -0.0004; l.shadow.normalBias = 0.03
+  l.shadow.bias = -0.0004; l.shadow.normalBias = 0.03; l.shadow.radius = 3 // soft PCF edges
   return l
 }
 
@@ -337,6 +337,7 @@ export function hdriSky(scene: THREE.Scene, pmrem: THREE.PMREMGenerator, name: S
 
 // ---------- CC0 PBR textures (public/world/tex, Poly Haven 1k: colour, GL normal, roughness) ----------
 export type TexName = 'aerial_sand' | 'leafy_grass' | 'forest_floor' | 'large_sandstone_blocks' | 'castle_brick_07' | 'brick_wall_02' | 'laminate_floor_02' | 'asphalt_02' | 'cobblestone_01'
+  | 'cracked_red_ground' | 'dark_rock' | 'marble_01'
 const texLoader = new THREE.TextureLoader()
 export function pbr(name: TexName, rx: number, ry = rx): THREE.MeshStandardMaterialParameters {
   const t = (f: string, color: boolean) => {
@@ -346,4 +347,37 @@ export function pbr(name: TexName, rx: number, ry = rx): THREE.MeshStandardMater
     return x
   }
   return { map: t('diff', true), normalMap: t('nor', false), roughnessMap: t('rough', false), roughness: 1 }
+}
+
+/** Sky dome from a vertical gradient (Mars, volcano): visible background plus matching image-based light. */
+export function gradientSky(pmrem: THREE.PMREMGenerator, stops: [number, string][], glow?: { az: number; el: number; color: string; size: number }) {
+  const tex = canvasTex(16, 512, (g, _w, h) => {
+    const gr = g.createLinearGradient(0, 0, 0, h)
+    for (const [o, c] of stops) gr.addColorStop(o, c)
+    g.fillStyle = gr; g.fillRect(0, 0, 16, h)
+  })
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(4000, 32, 24), new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, fog: false, depthWrite: false }))
+  dome.renderOrder = -1
+  if (glow) { // the sun or a glow low on the horizon
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(glow.color, 'rgba(0,0,0,0)'), blending: THREE.AdditiveBlending, fog: false, depthWrite: false, toneMapped: false }))
+    s.position.setFromSphericalCoords(3500, THREE.MathUtils.degToRad(90 - glow.el), glow.az); s.scale.setScalar(glow.size); dome.add(s)
+  }
+  const tmp = new THREE.Scene(); tmp.add(dome)
+  const env = pmrem.fromScene(tmp, 0.02).texture
+  tmp.remove(dome)
+  return { dome, env }
+}
+/** A text label floating in the world (organelle names). */
+export function labelSprite(text: string, scale = 1.4) {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 96
+  const g = c.getContext('2d')!
+  g.font = '600 46px system-ui, "Segoe UI", sans-serif'
+  const w = Math.min(500, g.measureText(text).width + 48)
+  g.beginPath(); g.roundRect((512 - w) / 2, 8, w, 80, 40); g.fillStyle = 'rgba(10,14,40,0.62)'; g.fill()
+  g.strokeStyle = 'rgba(255,255,255,0.55)'; g.lineWidth = 3; g.stroke()
+  g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 256, 50)
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, depthTest: false, fog: false, toneMapped: false }))
+  s.scale.set(scale * 512 / 96, scale, 1); s.renderOrder = 20
+  return s
 }

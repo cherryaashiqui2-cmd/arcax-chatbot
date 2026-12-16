@@ -48,14 +48,14 @@ export function buildAvatar(gender?: Gender) {
   helmet.visible = false
   group.scale.setScalar(0.9)
 
-  let real: null | ((dt: number, mood: RobotState, seated: boolean) => void) = null
-  const update = (t: number, mood: RobotState, seated: boolean, dt = 0) => {
-    if (real) return real(dt, mood, seated)
+  let real: null | ((dt: number, mood: RobotState, seated: boolean, walking: boolean) => void) = null
+  const update = (t: number, mood: RobotState, seated: boolean, dt = 0, walking = false) => {
+    if (real) return real(dt, mood, seated, walking)
     const S = Math.sin
     const cheer = mood === 'celebrate', happy = mood === 'happy', think = mood === 'thinking'
     body.position.y = seated ? -0.4 : cheer ? Math.abs(S(t * 3.4)) * 0.12 : 0
     torso.scale.y = 1 + S(t * 1.8) * 0.012
-    legs.forEach((l, i) => { l.rotation.x = seated ? -1.45 : 0; l.rotation.z = seated ? (i ? -0.08 : 0.08) : 0 })
+    legs.forEach((l, i) => { l.rotation.x = seated ? -1.45 : walking ? S(t * 9 + i * Math.PI) * 0.5 : 0; l.rotation.z = seated ? (i ? -0.08 : 0.08) : 0 })
     head.rotation.set(think ? -0.15 : S(t * 0.7) * 0.05, -0.45 + S(t * 0.4) * 0.25, think ? 0.15 : S(t * 0.5) * 0.04)
     const [l, r] = arms
     if (cheer) { l.rotation.set(0, 0, -2.6 + S(t * 9) * 0.25); r.rotation.set(0, 0, 2.6 + S(t * 9 + 1) * 0.25) }
@@ -73,8 +73,8 @@ export function buildAvatar(gender?: Gender) {
     if (shown) group.remove(shown)
     group.add(shown = h.root)
     group.add(helmet); helmet.scale.setScalar(1.6) // the rigged character's head is larger than the stand-in's
-    real = (dt, mood, seated) => {
-      h.update(dt, mood, seated)
+    real = (dt, mood, seated, walking) => {
+      h.update(dt, mood, seated, walking)
       if (!helmet.visible) return
       if (h.head) { group.updateWorldMatrix(true, true); group.worldToLocal(h.head.getWorldPosition(p)); helmet.position.set(p.x, p.y + 0.25, p.z) } // follow the head bone
       else helmet.position.set(0, h.headY, 0)
@@ -119,11 +119,11 @@ function loadHuman(gender: Gender) {
       if (a && once) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true }
       return a
     }
-    const clips = { idle: act('Idle'), cheer: act('Victory'), sit: act('SitDown', true) }
+    const clips = { idle: act('Idle'), cheer: act('Victory'), sit: act('SitDown', true), walk: act('Walk') }
     let cur: keyof typeof clips = 'idle'
     clips.idle?.play()
-    const update = (dt: number, mood: RobotState, seated: boolean) => {
-      const want = seated ? 'sit' : mood === 'celebrate' || mood === 'happy' ? 'cheer' : 'idle'
+    const update = (dt: number, mood: RobotState, seated: boolean, walking = false) => {
+      const want = seated ? 'sit' : walking ? 'walk' : mood === 'celebrate' || mood === 'happy' ? 'cheer' : 'idle'
       if (want !== cur && clips[want]) {
         const next = clips[want]!.reset().play()
         if (clips[cur]) next.crossFadeFrom(clips[cur]!, 0.35, false)

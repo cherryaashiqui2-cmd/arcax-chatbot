@@ -2,14 +2,22 @@
 import {
   THREE, CAST, EYE, rng, fbm, noise, smooth, away, canvasTex, grainTex, plankTex, facadeTex, glowTex, puffTex, planetTex,
   paint, lumpy, at, merge, vcMat, pineGeo, leafyGeo, palmGeo, cactusGeo, rockGeo, bushGeo, instances, scatter, terrain, buildings,
-  sky, sunLight, place, hsl, hdriSky, pbr, type Height, type SkyName,
+  sky, sunLight, place, hsl, hdriSky, pbr, gradientSky, labelSprite, type Height, type SkyName,
 } from './kit'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { Water } from 'three/addons/objects/Water.js'
 
 import type { Env } from '../World'
 export type { Env }
-export type EnvBuild = { scene: THREE.Scene; exposure: number; seats?: [number, number][]; castY?: number; pitch?: number; helmet?: boolean; update?: (t: number, dt: number, cam: THREE.Camera) => void }
+/** Ambient particles drifting around the camera (dust, ash, spores, spray). */
+export type Dust = { color: string; n?: number; size?: number; vel?: [number, number, number]; glow?: boolean }
+/** Where the student may walk: within r of the stage (or inside box [x0, x1, z0, z1]); ground gives the floor height. */
+export type Walk = { r?: number; box?: [number, number, number, number]; ground?: Height }
+export type EnvBuild = {
+  scene: THREE.Scene; exposure: number; seats?: [number, number][]; castY?: number; pitch?: number; helmet?: boolean
+  update?: (t: number, dt: number, cam: THREE.Camera) => void
+  dust?: Dust[]; walk?: Walk; chairs?: [number, number][] // chairs: free seats the student can sit on
+}
 type Ctx = { pmrem: THREE.PMREMGenerator; renderer: THREE.WebGLRenderer }
 
 const C = (c: THREE.ColorRepresentation) => new THREE.Color(c)
@@ -76,7 +84,7 @@ function ancient(ctx: Ctx): EnvBuild {
   add(scene, oasis)
   forestOf(scene, r, h, 14, 12, 30, [palmGeo(r, 1.4), palmGeo(r, 1.2)], [0.9, 1.4], (x, z) => Math.hypot(x - 22, z - 14) < 14)
   forestOf(scene, r, h, 40, 20, 160, [rockGeo(1, 1, '#b89466'), rockGeo(2, 1.4, '#a5805a')], [0.4, 1.6])
-  return { scene, exposure: 0.42 }
+  return { scene, exposure: 0.42, walk: { r: 22, ground: h }, dust: [{ color: '#f0c890', n: 300, vel: [0.5, 0.03, 0.1] }] }
 }
 
 function medieval(ctx: Ctx): EnvBuild {
@@ -114,10 +122,10 @@ function medieval(ctx: Ctx): EnvBuild {
   const fence = merge(Array.from({ length: 12 }, (_, i) => at(new THREE.BoxGeometry(0.12, 1, 0.12), -9 + i * 1.5, 0.5, 4))
     .concat([at(new THREE.BoxGeometry(17, 0.1, 0.08), -0.75, 0.75, 4), at(new THREE.BoxGeometry(17, 0.1, 0.08), -0.75, 0.4, 4)]))
   add(scene, meshAt(fence.rotateY(0.3).translate(-8, 0, -12), std({ color: '#6b4a2e', roughness: 0.9 }), 0, 0, 0))
-  return { scene, exposure: 0.6, update: t => { flag.rotation.y = Math.sin(t * 2) * 0.25 } }
+  return { scene, exposure: 0.6, walk: { r: 18, ground: h }, dust: [{ color: '#fff6d8', n: 160, size: 0.05, vel: [0.15, 0.05, 0], glow: true }], update: t => { flag.rotation.y = Math.sin(t * 2) * 0.25 } }
 }
 
-function smoke(scene: THREE.Scene, sources: number[][], color: string, n = 14, rise = 22) {
+function smoke(scene: THREE.Scene, sources: number[][], color: string, n = 14, rise = 22, size = 1) {
   const mat = new THREE.MeshBasicMaterial({ map: puffTex(), color, transparent: true, opacity: 0.8, depthWrite: false, fog: true })
   const m = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), mat, sources.length * n), o = new THREE.Object3D()
   m.frustumCulled = false
@@ -126,9 +134,9 @@ function smoke(scene: THREE.Scene, sources: number[][], color: string, n = 14, r
     sources.forEach(([x, y, z], si) => {
       for (let i = 0; i < n; i++) {
         const a = (t * 0.07 + i / n + si * 0.37) % 1
-        o.position.set(x + a * 9 + Math.sin(i + t * 0.3) * a * 2, y + a * rise, z + a * 3)
+        o.position.set(x + (a * 9 + Math.sin(i + t * 0.3) * a * 2) * size, y + a * rise, z + a * 3 * size)
         o.quaternion.copy(cam.quaternion)
-        o.scale.setScalar(2 + a * 12)
+        o.scale.setScalar((2 + a * 12) * size)
         o.updateMatrix(); m.setMatrixAt(si * n + i, o.matrix)
       }
     })
@@ -164,7 +172,7 @@ function industrial(ctx: Ctx): EnvBuild {
   for (const dz of [-0.75, 0.75]) add(scene, meshAt(new THREE.BoxGeometry(150, 0.14, 0.1), iron, 0, 0.22, 6.5 + dz))
   place(scene, 'Barrel_01', 0.95, [[4.6, 0, -0.8, 0.5], [5.2, 0, -0.1, 2], [4.4, 0, 0.5, 1]])
   place(scene, 'wooden_crate_01', 0.45, [[-1.8, 0, -1.4, 0.2], [-2.5, 0, -0.4, 0.8]])
-  return { scene, exposure: 0.62, pitch: 0.07, update: (t, _dt, cam) => puff(t, cam) }
+  return { scene, exposure: 0.62, pitch: 0.07, walk: { r: 18, ground: h }, dust: [{ color: '#3a3532', n: 400, size: 0.05, vel: [0.3, -0.15, 0.05] }], update: (t, _dt, cam) => puff(t, cam) }
 }
 
 function modern(ctx: Ctx): EnvBuild {
@@ -186,7 +194,7 @@ function modern(ctx: Ctx): EnvBuild {
   add(scene, meshAt(new THREE.CylinderGeometry(3, 3.2, 0.6, 32), stone, -6, 0.3, -8))
   add(scene, meshAt(new THREE.CylinderGeometry(2.7, 2.7, 0.62, 32), std({ color: '#5a8fb0', roughness: 0.05, metalness: 0.2 }), -6, 0.32, -8, false))
   add(scene, meshAt(new THREE.CylinderGeometry(0.3, 0.5, 1.8, 12), stone, -6, 0.9, -8))
-  return { scene, exposure: 0.5 }
+  return { scene, exposure: 0.5, walk: { r: 20, ground: h }, dust: [{ color: '#fffbe8', n: 120, size: 0.04, vel: [0.2, 0.04, 0], glow: true }] }
 }
 
 function future(ctx: Ctx): EnvBuild {
@@ -228,7 +236,7 @@ function future(ctx: Ctx): EnvBuild {
   const lanes = Array.from({ length: N }, () => ({ rad: 25 + r() * 90, y: 8 + r() * 40, sp: (0.04 + r() * 0.05) * (r() < 0.5 ? 1 : -1), ph: r() * 6.28 }))
   const o = new THREE.Object3D()
   return {
-    scene, exposure: 0.75, update: t => {
+    scene, exposure: 0.75, walk: { r: 18 }, dust: [{ color: '#9ff0ff', n: 160, size: 0.05, vel: [0.1, 0.12, 0], glow: true }], update: t => {
       lanes.forEach((l, i) => {
         const a = l.ph + t * l.sp
         o.position.set(EYE.x + Math.cos(a) * l.rad, l.y + Math.sin(t + i) * 0.4, EYE.z + Math.sin(a) * l.rad)
@@ -295,7 +303,7 @@ function space(ctx: Ctx): EnvBuild {
   // floating asteroids
   const ast = instances(rockGeo(9, 1, '#6e655c'), vcMat(), Array.from({ length: 40 }, () => { const a = r() * 6.28, d = 30 + r() * 90; return [EYE.x + Math.cos(a) * d, 14 + r() * 50, EYE.z + Math.sin(a) * d, 0.6 + r() * 3, r() * 6] }))
   scene.add(ast)
-  return { scene, exposure: 0.8, helmet: true, update: (t, dt) => { clouds.rotation.y += dt * 0.01; earth.rotation.y = t * 0.005; ast.rotation.y = t * 0.004; ast.position.y = Math.sin(t * 0.3) * 0.6 } }
+  return { scene, exposure: 0.8, helmet: true, walk: { r: 22, ground: h }, update: (t, dt) => { clouds.rotation.y += dt * 0.01; earth.rotation.y = t * 0.005; ast.rotation.y = t * 0.004; ast.position.y = Math.sin(t * 0.3) * 0.6 } }
 }
 
 // ---------------------------------------------------------------- nature
@@ -331,7 +339,7 @@ function ocean(ctx: Ctx): EnvBuild {
   const birds = new THREE.InstancedMesh(gull, new THREE.MeshBasicMaterial({ color: '#f5f5f5', side: THREE.DoubleSide }), 9), o = new THREE.Object3D()
   birds.frustumCulled = false; scene.add(birds)
   return {
-    scene, exposure: 0.5, castY: 0.6, update: t => {
+    scene, exposure: 0.5, castY: 0.6, walk: { box: [CAST.x - 1.9, CAST.x + 1.9, -18.5, 6.5] }, dust: [{ color: '#ffffff', n: 220, size: 0.05, vel: [0.8, 0.1, 0.2], glow: true }], update: t => {
       water.material.uniforms.time.value = t * 0.6
       for (let i = 0; i < 9; i++) { const a = t * 0.12 + i * 0.7; o.position.set(-4 + Math.cos(a) * (14 + i), 14 + i * 0.8 + Math.sin(t + i), -24 + Math.sin(a) * 8); o.rotation.set(0, -a, Math.sin(t * 5 + i) * 0.3); o.updateMatrix(); birds.setMatrixAt(i, o.matrix) }
       birds.instanceMatrix.needsUpdate = true
@@ -360,7 +368,7 @@ function forest(ctx: Ctx): EnvBuild {
     rays.add(m)
   }
   scene.add(rays)
-  return { scene, exposure: 0.6, update: t => { rayM.opacity = 0.75 + Math.sin(t * 0.4) * 0.25 } }
+  return { scene, exposure: 0.6, walk: { r: 16, ground: h }, dust: [{ color: '#e8ffb0', n: 260, size: 0.05, vel: [0.05, 0.06, 0.02], glow: true }], update: t => { rayM.opacity = 0.75 + Math.sin(t * 0.4) * 0.25 } }
 }
 
 function desert(ctx: Ctx): EnvBuild {
@@ -380,7 +388,7 @@ function desert(ctx: Ctx): EnvBuild {
   forestOf(scene, r, h, 30, 6, 80, [cactusGeo(r, 1.2), cactusGeo(r, 1.6)], [0.8, 1.3])
   forestOf(scene, r, h, 40, 5, 120, [rockGeo(3, 1, '#a46a45'), rockGeo(4, 1.5, '#8e5a3a')], [0.4, 1.8])
   place(scene, 'rock_07', 0.5, [[5.4, 0, -1.8, 0.4], [-3, 0, -4, 1.6, 0.8]])
-  return { scene, exposure: 0.62 }
+  return { scene, exposure: 0.62, walk: { r: 22, ground: h }, dust: [{ color: '#f2cf98', n: 360, vel: [0.9, 0.05, 0.2] }] }
 }
 
 function mountains(ctx: Ctx): EnvBuild {
@@ -401,7 +409,7 @@ function mountains(ctx: Ctx): EnvBuild {
   forestOf(scene, r, h, 260, 14, 160, [pineGeo(r, 2), pineGeo(r, 2.6)], [0.7, 1.3], (x, z) => h(x, z) < 40 && Math.hypot(x + 14, z + 26) > 23 && !(z < EYE.z - 8 && Math.abs(x - EYE.x) < 25 + (EYE.z - z) * 0.6))
   forestOf(scene, r, h, 40, 5, 60, [rockGeo(7, 1, '#7a7670'), rockGeo(8, 1.6, '#6a6660')], [0.4, 1.5])
   place(scene, 'rock_07', 0.5, [[5.2, 0, -1.5, 0.4]])
-  return { scene, exposure: 0.5, pitch: 0.04 }
+  return { scene, exposure: 0.5, pitch: 0.04, walk: { r: 20, ground: h }, dust: [{ color: '#ffffff', n: 120, size: 0.04, vel: [0.2, -0.05, 0], glow: true }] }
 }
 
 function city(ctx: Ctx): EnvBuild {
@@ -435,7 +443,7 @@ function city(ctx: Ctx): EnvBuild {
   scene.add(body, lamps)
   const o = new THREE.Object3D()
   return {
-    scene, exposure: 0.85, castY: 0.2, update: t => {
+    scene, exposure: 0.85, castY: 0.2, walk: { box: [-60, 60, -2.4, 3.4] }, update: t => {
       for (let i = 0; i < N; i++) {
         const dir = i % 2 ? 1 : -1, x = ((t * (9 + (i % 3) * 2) * dir + i * 23) % 200 + 300) % 200 - 100
         o.position.set(x, 0, dir > 0 ? -5 : -8.4); o.rotation.set(0, dir > 0 ? 0 : Math.PI, 0); o.updateMatrix(); body.setMatrixAt(i, o.matrix)
@@ -502,11 +510,11 @@ function classroom(ctx: Ctx): EnvBuild {
   const shelf = meshAt(merge(books), vcMat(), cx + 10.7, 0, cz + 2)
   add(scene, shelf)
   // desks + chairs all around the room (real CC0 models)
-  const desks: number[][] = [], chairs: number[][] = []
+  const desks: number[][] = [], chairs: number[][] = [], free: [number, number][] = []
   for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) {
     const x = cx - 7 + i * 3.4, z = cz + 1.5 + j * 2.4
     if (Math.hypot(x - CAST.x, z - CAST.z) < 3 || Math.hypot(x - EYE.x, z - EYE.z) < 2.5) continue
-    desks.push([x, 0, z, Math.PI]); chairs.push([x, 0, z + 0.65, Math.PI])
+    desks.push([x, 0, z, Math.PI]); chairs.push([x, 0, z + 0.65, Math.PI]); free.push([x, z + 0.65])
   }
   // 12 classmate seats in rows facing the board, left of the stage so the hero framing stays clear
   const seats: [number, number][] = []
@@ -523,7 +531,7 @@ function classroom(ctx: Ctx): EnvBuild {
   add(scene, globe); add(scene, meshAt(new THREE.CylinderGeometry(0.05, 0.15, 0.1), std({ color: '#333' }), cx + 5.6, 0.85, cz - 7))
   const clock = canvasTex(128, 128, g => { g.fillStyle = '#fff'; g.beginPath(); g.arc(64, 64, 60, 0, 7); g.fill(); g.strokeStyle = '#222'; g.lineWidth = 6; g.stroke(); g.lineWidth = 4; g.beginPath(); g.moveTo(64, 64); g.lineTo(64, 24); g.moveTo(64, 64); g.lineTo(94, 70); g.stroke() })
   add(scene, meshAt(new THREE.CircleGeometry(0.35, 32), new THREE.MeshBasicMaterial({ map: clock }), cx + 5.5, 3.4, bz + 0.03, false))
-  return { scene, exposure: 0.75, seats, update: t => { globe.rotation.y = t * 0.3 } }
+  return { scene, exposure: 0.75, seats, chairs: free, walk: { box: [cx - 10.5, cx + 10.5, cz - 8.3, cz + 8.5] }, dust: [{ color: '#fff4dc', n: 140, size: 0.025, vel: [0.03, 0.02, 0], glow: true }], update: t => { globe.rotation.y = t * 0.3 } }
 }
 
 function lab(ctx: Ctx): EnvBuild {
@@ -593,7 +601,7 @@ function lab(ctx: Ctx): EnvBuild {
     g.fillStyle = '#1d2330'; g.font = 'bold 18px sans-serif'; g.fillText('PERIODIC TABLE OF THE ELEMENTS', 110, 18)
   })
   add(scene, meshAt(new THREE.PlaneGeometry(4.2, 2.45), std({ map: table, roughness: 0.6 }), cx - 1, 2.6, cz - 8.97, false))
-  return { scene, exposure: 0.8, update: t => { dna.rotation.y = t * 0.6; liquids.forEach((l, i) => { (l.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.9 + Math.sin(t * 2 + i) * 0.35 }) } }
+  return { scene, exposure: 0.8, walk: { box: [cx - 10.5, cx + 10.5, cz - 8.3, cz + 8.5] }, update: t => { dna.rotation.y = t * 0.6; liquids.forEach((l, i) => { (l.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.9 + Math.sin(t * 2 + i) * 0.35 }) } }
 }
 
 function body(ctx: Ctx): EnvBuild {
@@ -634,7 +642,7 @@ function body(ctx: Ctx): EnvBuild {
   })
   const o = new THREE.Object3D()
   return {
-    scene, exposure: 0.85, update: (t, dt) => {
+    scene, exposure: 0.85, walk: { box: [-25, 25, -5, 5], ground: (_x, z) => Math.max(0, Y + 0.35 - Math.sqrt(R * R - z * z)) }, dust: [{ color: '#ffd0d8', n: 200, size: 0.04, vel: [1.2, 0, 0], glow: true }], update: (t, dt) => {
       cells.forEach((c, i) => {
         c.x += c.sp * dt; if (c.x > 35) c.x -= 70
         o.position.set(c.x, c.y + Math.sin(t + i) * 0.2, c.z); o.rotation.set(c.rx + t * 0.3, c.ry + t * 0.2, 0); o.scale.setScalar(c.s); o.updateMatrix()
@@ -646,4 +654,324 @@ function body(ctx: Ctx): EnvBuild {
   }
 }
 
-export const BUILDERS: Record<Env, (ctx: Ctx) => EnvBuild> = { classroom, ancient, medieval, industrial, modern, future, space, ocean, forest, desert, mountains, city, lab, body }
+// ---------------------------------------------------------------- new places
+/** A flat strip that drapes over the terrain along `pts` (lava rivers). */
+function ribbon(pts: THREE.Vector3[], width: (i: number) => number, h: Height, lift = 0.25) {
+  const pos: number[] = [], uv: number[] = [], idx: number[] = []
+  let len = 0
+  pts.forEach((p, i) => {
+    const q = pts[Math.min(i + 1, pts.length - 1)], o = pts[Math.max(i - 1, 0)]
+    const dir = new THREE.Vector3(q.x - o.x, 0, q.z - o.z).normalize(), side = new THREE.Vector3(-dir.z, 0, dir.x).multiplyScalar(width(i) / 2)
+    if (i) len += p.distanceTo(pts[i - 1])
+    for (const s of [-1, 1]) { const x = p.x + side.x * s, z = p.z + side.z * s; pos.push(x, h(x, z) + lift, z); uv.push(s < 0 ? 0 : 1, len / 12) }
+    if (i) { const a = i * 2 - 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2) }
+  })
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx)
+  g.computeVertexNormals()
+  return g
+}
+
+function mars(ctx: Ctx): EnvBuild {
+  const scene = new THREE.Scene()
+  const sunAz = 2.3, sunEl = 20
+  const sk = gradientSky(ctx.pmrem, [[0, '#5e3e30'], [0.3, '#a8785a'], [0.48, '#dcae88'], [0.5, '#c88f68'], [1, '#4a2c20']], { az: sunAz, el: sunEl, color: 'rgba(235,242,255,0.95)', size: 180 })
+  scene.add(sk.dome); scene.environment = sk.env; scene.environmentIntensity = 0.75
+  scene.fog = new THREE.FogExp2('#c59474', 0.006)
+  const sunDir = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - sunEl), sunAz)
+  const sun = sunLight(sunDir, '#ffe9d2', 2.8)
+  scene.add(sun, sun.target, new THREE.HemisphereLight('#f2c9a0', '#5a2a18', 0.6))
+  const r = rng(151)
+  const craters = Array.from({ length: 26 }, () => [EYE.x + (r() - 0.5) * 320, EYE.z - 25 - r() * 260, 6 + r() * 20])
+  const h: Height = (x, z) => {
+    let y = away(x, z, 9, 40) * (fbm(x * 0.012, z * 0.012, 4) * 10 + fbm(x * 0.05, z * 0.05, 2) * 1.2)
+    for (const [cx, cz, cr] of craters) { const d = Math.hypot(x - cx, z - cz) / cr; if (d < 1.4) y += (d < 1 ? (d * d - 1) * 0.3 : Math.sin((d - 1) / 0.4 * Math.PI) * 0.1) * cr * away(x, z, 8, 20) }
+    return y + smooth(160, 420, Math.hypot(x - EYE.x, z - EYE.z)) * 50 * (0.6 + noise(x * 0.005, z * 0.005))
+  }
+  add(scene, terrain(h, (y, sl) => mix('#c06a40', '#7a3a22', y * 0.035 + sl * 2), { tex: 'cracked_red_ground', texSize: 4 }))
+  const mesas: THREE.BufferGeometry[] = []
+  for (const [x, z] of scatter(r, 10, 180, 300)) { const s = 14 + r() * 26; mesas.push(paint(at(lumpy(new THREE.CylinderGeometry(s, s * 1.5, s * 0.8, 28, 6), s * 0.07, 0.05, x), x, s * 0.35, z), '#9a4a2c', 0.12, r)) }
+  add(scene, meshAt(merge(mesas), vcMat(), 0, 0, 0, false))
+  forestOf(scene, r, h, 80, 5, 160, [rockGeo(21, 1, '#8e4a2e'), rockGeo(22, 1.5, '#6e3824'), rockGeo(23, 0.7, '#a85a38')], [0.25, 1.6])
+  // a six-wheeled rover with a camera mast, deck panel and dish
+  const rover = new THREE.Group(); rover.position.set(CAST.x - 6.5, 0, -5); rover.rotation.y = 0.75
+  const white = std({ color: '#e9e5dc', roughness: 0.45, metalness: 0.2 }), dark = std({ color: '#2b2b30', roughness: 0.6, metalness: 0.5 })
+  const gold = std({ color: '#d4a64e', roughness: 0.25, metalness: 0.95 }), deck = std({ color: '#1c2a4a', roughness: 0.2, metalness: 0.7 })
+  rover.add(meshAt(new THREE.BoxGeometry(2.2, 0.6, 1.6), white, 0, 1.1, 0), meshAt(new THREE.BoxGeometry(2.6, 0.06, 2), deck, 0, 1.44, 0), meshAt(new THREE.BoxGeometry(1.2, 0.35, 0.9), gold, -0.3, 1.65, 0))
+  for (const x of [-0.95, 0, 0.95]) for (const z of [-1, 1]) {
+    rover.add(meshAt(new THREE.CylinderGeometry(0.32, 0.32, 0.3, 20).rotateX(Math.PI / 2), dark, x, 0.32, z * 1.05), meshAt(new THREE.BoxGeometry(0.08, 0.6, 0.08), dark, x, 0.7, z * 0.9))
+  }
+  rover.add(meshAt(new THREE.CylinderGeometry(0.05, 0.06, 1.3, 10), white, 0.8, 2.1, 0.5), meshAt(new THREE.BoxGeometry(0.55, 0.28, 0.32), white, 0.8, 2.85, 0.5))
+  for (const dz of [-0.08, 0.08]) rover.add(meshAt(new THREE.CylinderGeometry(0.06, 0.06, 0.1, 12).rotateX(Math.PI / 2), dark, 0.8 + dz, 2.87, 0.68))
+  const dish = meshAt(new THREE.CylinderGeometry(0.4, 0.06, 0.12, 24), gold, -0.8, 1.85, -0.5); dish.rotation.set(0.5, 0, 0.3); rover.add(dish)
+  rover.add(meshAt(new THREE.BoxGeometry(1.1, 0.08, 0.08), white, 1.5, 1.05, -0.5))
+  add(scene, rover, true)
+  // a habitat dome, solar arrays and a lander far off
+  const hab = new THREE.Group(); hab.position.set(-34, h(-34, -60), -60); add(scene, hab, true)
+  hab.add(meshAt(new THREE.SphereGeometry(7, 40, 20, 0, Math.PI * 2, 0, Math.PI / 2), std({ color: '#f1efe9', roughness: 0.35, metalness: 0.1 }), 0, 0, 0))
+  hab.add(meshAt(new THREE.CylinderGeometry(1.6, 1.6, 5, 20).rotateZ(Math.PI / 2), white, 8, 1.4, 0), meshAt(new THREE.SphereGeometry(3.5, 28, 14, 0, Math.PI * 2, 0, Math.PI / 2), white, 13, 0, 0))
+  const arr: number[][] = []
+  for (let i = 0; i < 5; i++) for (let j = 0; j < 2; j++) arr.push([-48 + i * 4.2, h(-48 + i * 4.2, -44 - j * 3.2) + 1, -44 - j * 3.2, 1, 0])
+  add(scene, instances(new THREE.BoxGeometry(3.6, 0.08, 2.4).rotateX(-0.5), deck, arr, true))
+  return { scene, exposure: 0.58, helmet: true, walk: { r: 22, ground: h }, dust: [{ color: '#e2a072', n: 520, size: 0.07, vel: [0.9, 0.05, 0.15] }] }
+}
+
+function cell(ctx: Ctx): EnvBuild {
+  const scene = new THREE.Scene()
+  scene.background = C('#0b1631')
+  scene.fog = new THREE.FogExp2('#13244a', 0.02)
+  scene.environment = ctx.pmrem.fromScene(new RoomEnvironment(), 0.04).texture
+  scene.environmentIntensity = 0.25
+  const r = rng(161), R = 34
+  // the membrane: the inside of the cell all around; the cast stands on its floor
+  const mg = new THREE.SphereGeometry(R, 120, 80), p = mg.attributes.position, col = new Float32Array(p.count * 3)
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), n = noise(x * 0.12, y * 0.12, z * 0.12) + 0.4 * noise(x * 0.5, y * 0.5, z * 0.5)
+    const k = 1 + n * 0.04 * smooth(-R, -R * 0.75, y)
+    p.setXYZ(i, x * k, y * k, z * k)
+    const c = mix('#1c3a86', '#5a2e9a', 0.5 + n).lerp(C('#1f8a96'), smooth(0.2, 0.5, noise(x * 0.3, y * 0.3, z * 0.3 + 4)))
+    col.set([c.r, c.g, c.b], i * 3)
+  }
+  mg.setAttribute('color', new THREE.BufferAttribute(col, 3)); mg.computeVertexNormals(); mg.translate(CAST.x, R, CAST.z)
+  const memb = new THREE.Mesh(mg, new THREE.MeshPhysicalMaterial({ vertexColors: true, side: THREE.BackSide, roughness: 0.7, emissive: '#0c1844', emissiveIntensity: 0.5, bumpMap: grainTex(40), bumpScale: 0.8 }))
+  memb.receiveShadow = true; scene.add(memb)
+  scene.add(new THREE.HemisphereLight('#a8dcff', '#2a1050', 0.5))
+  const key = sunLight(new THREE.Vector3(0.4, 1, 0.7), '#e6f2ff', 1.6, 9); scene.add(key, key.target)
+  const glow = (c: string, s: number, x: number, y: number, z: number) => {
+    const g = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(c, 'rgba(0,0,0,0)'), blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false }))
+    g.position.set(x, y, z); g.scale.setScalar(s); scene.add(g); return g
+  }
+  const label = (t: string, x: number, y: number, z: number, s = 1.1) => { const l = labelSprite(t, s); l.position.set(x, y, z); scene.add(l) }
+  const glassy = (color: string, emissive: string, o: THREE.MeshPhysicalMaterialParameters = {}) =>
+    new THREE.MeshPhysicalMaterial({ color, emissive, emissiveIntensity: 0.6, roughness: 0.25, clearcoat: 1, transparent: true, opacity: 0.7, depthWrite: false, ...o })
+  // nucleus with nucleolus, chromatin and pores
+  const NX = CAST.x - 9, NY = 3.8, NZ = -22
+  const nucleus = new THREE.Group(); nucleus.position.set(NX, NY, NZ); scene.add(nucleus)
+  nucleus.add(new THREE.Mesh(lumpy(new THREE.IcosahedronGeometry(6.5, 7), 0.3, 0.4), glassy('#9a66e0', '#5a2aa8', { opacity: 0.62, side: THREE.DoubleSide })))
+  nucleus.add(new THREE.Mesh(lumpy(new THREE.IcosahedronGeometry(2.2, 5), 0.25, 1), new THREE.MeshStandardMaterial({ color: '#ff6bd5', emissive: '#ff3fb8', emissiveIntensity: 1.1, roughness: 0.4 })))
+  for (let i = 0; i < 6; i++) {
+    const pts = Array.from({ length: 8 }, () => new THREE.Vector3((r() - 0.5) * 8, (r() - 0.5) * 8, (r() - 0.5) * 8).clampLength(0, 4.8))
+    nucleus.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 40, 0.12, 6), new THREE.MeshBasicMaterial({ color: '#d9a8ff', transparent: true, opacity: 0.7, toneMapped: false })))
+  }
+  const pores: number[][] = []
+  for (let i = 0; i < 70; i++) { const v = new THREE.Vector3(r() - 0.5, r() - 0.5, r() - 0.5).normalize().multiplyScalar(6.6); pores.push([v.x, v.y, v.z, 1, 0]) }
+  nucleus.add(instances(new THREE.SphereGeometry(0.22, 8, 6), new THREE.MeshBasicMaterial({ color: '#f3d4ff', toneMapped: false }), pores))
+  glow('rgba(170,110,255,0.55)', 26, NX, NY, NZ)
+  label('Nucleus', NX, NY + 2.5, NZ + 7, 1.2)
+  // endoplasmic reticulum: folded tubes wrapped around the nucleus
+  const erM = glassy('#4fd1c5', '#1a8a80', { opacity: 0.75 })
+  for (let i = 0; i < 5; i++) {
+    const a0 = 3.6 + r() * 2.6, pts = Array.from({ length: 12 }, (_, k) => { const a = a0 + k * 0.3, rr = 8 + Math.sin(k * 1.7 + i) * 0.8; return new THREE.Vector3(NX + Math.cos(a) * rr, NY - 3 + i * 1.1 + Math.sin(k * 2.1) * 0.8, NZ + Math.sin(a) * rr) })
+    add(scene, new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 80, 0.3, 8), erM))
+  }
+  label('Endoplasmic reticulum', NX + 8, NY + 4.5, NZ - 3, 1)
+  // Golgi apparatus: a stack of curved cisternae
+  const GX = CAST.x + 11, GY = 5.5, GZ = -12
+  const golgi = new THREE.Group(); golgi.position.set(GX, GY, GZ); golgi.rotation.set(0.3, -0.6, 0.2); scene.add(golgi)
+  for (let i = 0; i < 6; i++) golgi.add(meshAt(new THREE.TorusGeometry(3 - i * 0.25, 0.32, 10, 40, 2.3).scale(1, 1, 0.45), glassy('#ffd166', '#c28a00', { opacity: 0.85 }), 0, i * 0.75, 0, false))
+  glow('rgba(255,210,90,0.35)', 12, GX, GY + 2, GZ)
+  label('Golgi apparatus', GX, GY + 6.5, GZ, 1)
+  // mitochondria with cristae stripes
+  const cristae = canvasTex(256, 64, (g, w, hh) => { g.fillStyle = '#ff8a3d'; g.fillRect(0, 0, w, hh); g.strokeStyle = '#ffd2a0'; g.lineWidth = 6; for (let x = 10; x < w; x += 22) { g.beginPath(); g.moveTo(x, 6); g.bezierCurveTo(x + 14, 22, x - 14, 42, x, hh - 6); g.stroke() } }, { repeat: [1, 1] })
+  const mitoG = new THREE.CapsuleGeometry(0.5, 1.6, 8, 20).rotateZ(Math.PI / 2)
+  const mitoM = new THREE.MeshPhysicalMaterial({ map: cristae, emissive: '#ff6a1a', emissiveMap: cristae, emissiveIntensity: 0.5, roughness: 0.3, clearcoat: 1, transparent: true, opacity: 0.92 })
+  const mitos = Array.from({ length: 11 }, (_, i) => i === 0 ? { x: CAST.x - 5, y: 2.2, z: -7, ry: 0.4 } : { x: CAST.x + (r() - 0.5) * 44, y: 4 + r() * 12, z: -12 - r() * 22, ry: r() * 6 })
+  const mito = new THREE.InstancedMesh(mitoG, mitoM, mitos.length); mito.castShadow = true; mito.frustumCulled = false; scene.add(mito)
+  label('Mitochondrion', CAST.x - 5, 3.3, -7, 0.9)
+  // lysosomes and vesicles, ribosomes, cytoskeleton fibres
+  const ves = Array.from({ length: 34 }, () => ({ x: CAST.x + (r() - 0.5) * 44, y: 1.5 + r() * 16, z: 6 - r() * 34, s: 0.25 + r() * 0.45, ph: r() * 6 }))
+  const vesM = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 16, 12), new THREE.MeshStandardMaterial({ color: '#7cffb2', emissive: '#2bd47a', emissiveIntensity: 0.9, roughness: 0.3, transparent: true, opacity: 0.85 }), ves.length)
+  vesM.frustumCulled = false; scene.add(vesM)
+  const lyso = ves.find(v => Math.hypot(v.x - CAST.x - 5, v.z + 5) < 9) ?? ves[0]
+  lyso.x = CAST.x + 3.2; lyso.y = 2.8; lyso.z = -7; lyso.s = 0.6
+  label('Lysosome', lyso.x, lyso.y + 1.4, lyso.z, 0.8)
+  const ribo: number[][] = []
+  for (let i = 0; i < 500; i++) ribo.push([CAST.x + (r() - 0.5) * 50, 0.5 + r() * 20, 8 - r() * 40, 0.6 + r() * 0.6, 0])
+  add(scene, instances(new THREE.SphereGeometry(0.08, 6, 4), new THREE.MeshBasicMaterial({ color: '#cfe0ff', toneMapped: false }), ribo))
+  label('Ribosomes', CAST.x - 1.5, 4.6, -12, 0.8)
+  const fib: number[] = []
+  for (let i = 0; i < 70; i++) { const a = new THREE.Vector3(CAST.x + (r() - 0.5) * 60, r() * 26, 10 - r() * 50), b = a.clone().add(new THREE.Vector3((r() - 0.5) * 18, (r() - 0.5) * 10, (r() - 0.5) * 18)); fib.push(a.x, a.y, a.z, b.x, b.y, b.z) }
+  const fg = new THREE.BufferGeometry(); fg.setAttribute('position', new THREE.Float32BufferAttribute(fib, 3))
+  scene.add(new THREE.LineSegments(fg, new THREE.LineBasicMaterial({ color: '#9cc8ff', transparent: true, opacity: 0.22 })))
+  label('Cell membrane', CAST.x + 9, 2.2, 2, 0.8)
+  const light = new THREE.PointLight('#b78bff', 40, 30); light.position.set(NX, NY, NZ + 4); scene.add(light)
+  const o = new THREE.Object3D()
+  return {
+    scene, exposure: 0.7, walk: { r: 14, ground: (x, z) => R - Math.sqrt(Math.max(0, R * R - (x - CAST.x) ** 2 - (z - CAST.z) ** 2)) },
+    dust: [{ color: '#9fffd0', n: 380, size: 0.09, vel: [0.05, 0.1, 0.02], glow: true }],
+    update: (t) => {
+      mitos.forEach((m, i) => { o.position.set(m.x, m.y + Math.sin(t * 0.6 + i) * 0.25, m.z); o.rotation.set(Math.sin(t * 0.3 + i) * 0.2, m.ry + t * 0.05, 0.2); o.scale.setScalar(1); o.updateMatrix(); mito.setMatrixAt(i, o.matrix) })
+      ves.forEach((v, i) => { o.position.set(v.x + Math.sin(t * 0.2 + v.ph) * 0.6, v.y + Math.sin(t * 0.5 + v.ph) * 0.4, v.z); o.rotation.set(0, 0, 0); o.scale.setScalar(v.s); o.updateMatrix(); vesM.setMatrixAt(i, o.matrix) })
+      mito.instanceMatrix.needsUpdate = vesM.instanceMatrix.needsUpdate = true
+      nucleus.rotation.y = t * 0.03; light.intensity = 36 + Math.sin(t * 1.3) * 8
+    },
+  }
+}
+
+function volcano(ctx: Ctx): EnvBuild {
+  const scene = new THREE.Scene()
+  const sk = gradientSky(ctx.pmrem, [[0, '#191313'], [0.3, '#3b2b28'], [0.46, '#8a4a32'], [0.5, '#c4643c'], [0.53, '#3a2622'], [1, '#120c0a']])
+  scene.add(sk.dome); scene.environment = sk.env; scene.environmentIntensity = 0.55
+  scene.fog = new THREE.FogExp2('#4a3028', 0.0042)
+  const r = rng(171), VX = -30, VZ = -250, PX = CAST.x - 12, PZ = -13
+  const h: Height = (x, z) => {
+    const d = Math.hypot(x - VX, z - VZ), dd = Math.max(d, 20)
+    let cone = 85 * Math.max(0, 1 - dd / 190) ** 1.3
+    if (d < 20) cone -= (20 - d) * 0.7
+    const pool = Math.exp(-((x - PX) ** 2 + (z - PZ) ** 2) / 30) * 1.4
+    return away(x, z, 9, 40) * (fbm(x * 0.02, z * 0.02, 4) * 5 + 1) + cone * (1 + fbm(x * 0.03, z * 0.03, 3) * 0.15) - pool
+  }
+  add(scene, terrain(h, (y, sl) => mix('#3a302c', '#1e1816', y * 0.01 + sl * 1.5), { tex: 'dark_rock', texSize: 5 }))
+  const lavaTex = canvasTex(256, 256, (g, w, hh, rr) => {
+    g.fillStyle = '#ff4a00'; g.fillRect(0, 0, w, hh)
+    for (let i = 0; i < 160; i++) { const x = rr() * w, y = rr() * hh, rad = 6 + rr() * 22, gr = g.createRadialGradient(x, y, 0, x, y, rad); gr.addColorStop(0, 'rgba(255,220,90,0.9)'); gr.addColorStop(1, 'rgba(255,120,0,0)'); g.fillStyle = gr; g.fillRect(x - rad, y - rad, rad * 2, rad * 2) }
+    g.fillStyle = 'rgba(40,14,6,0.85)'
+    for (let i = 0; i < 70; i++) { g.beginPath(); const x = rr() * w, y = rr() * hh, s = 6 + rr() * 18; for (let k = 0; k < 6; k++) { const a = k / 6 * 6.28; g.lineTo(x + Math.cos(a) * s * (0.6 + rr() * 0.6), y + Math.sin(a) * s * (0.6 + rr() * 0.6)) } g.fill() }
+  }, { repeat: [1, 1] })
+  const lavaM = std({ map: lavaTex, emissiveMap: lavaTex, emissive: '#ffffff', emissiveIntensity: 2.4, roughness: 0.7 })
+  // lava rivers from the crater down towards a glowing pool near the stage
+  for (const [side, w0] of [[-1, 7], [1, 5]]) {
+    const pts = Array.from({ length: 70 }, (_, i) => { const k = i / 69, x = VX + (PX - VX) * k + Math.sin(k * 9 + side) * 10 * (1 - k) * side, z = VZ + 18 + (PZ - VZ - 18) * k; return new THREE.Vector3(x, 0, z) })
+    add(scene, new THREE.Mesh(ribbon(pts, i => w0 * (1.3 - i / 70 * 0.85), h, 0.35), lavaM))
+  }
+  add(scene, meshAt(new THREE.CircleGeometry(4.6, 40).rotateX(-Math.PI / 2), lavaM, PX, h(PX, PZ) + 0.45, PZ, false))
+  const poolLight = new THREE.PointLight('#ff6a20', 60, 26, 1.6); poolLight.position.set(PX, 2.5, PZ); scene.add(poolLight)
+  const crater = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex('rgba(255,150,60,0.9)', 'rgba(255,60,0,0)'), blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }))
+  crater.position.set(VX, h(VX, VZ + 20) + 8, VZ); crater.scale.setScalar(90); scene.add(crater)
+  const puff = smoke(scene, [[VX, h(VX, VZ + 20) + 4, VZ], [VX + 6, h(VX, VZ + 20) + 2, VZ - 4]], '#2c2523', 16, 140, 4)
+  const sun = sunLight(new THREE.Vector3(-0.3, 0.5, -1), '#ff9a6a', 1.1)
+  scene.add(sun, sun.target, new THREE.HemisphereLight('#8a5a4a', '#1a0c08', 0.55))
+  forestOf(scene, r, h, 90, 5, 140, [rockGeo(31, 1, '#2e2826'), rockGeo(32, 1.6, '#3a302c')], [0.3, 1.7], (x, z) => Math.hypot(x - PX, z - PZ) > 7)
+  const dead = merge([paint(at(new THREE.CylinderGeometry(0.08, 0.2, 4, 6), 0, 2, 0), '#1c1612', 0.1), paint(at(new THREE.CylinderGeometry(0.04, 0.09, 1.8, 5), 0.5, 3, 0, 0, 0, -0.8), '#1c1612', 0.1), paint(at(new THREE.CylinderGeometry(0.04, 0.08, 1.5, 5), -0.4, 2.6, 0.2, 0.3, 0, 0.9), '#1c1612', 0.1)])
+  forestOf(scene, r, h, 24, 8, 60, [dead], [0.8, 1.3])
+  return {
+    scene, exposure: 0.85, walk: { r: 18, ground: h },
+    dust: [{ color: '#6a6260', n: 520, size: 0.06, vel: [0.35, -0.45, 0.1] }, { color: '#ff8a2a', n: 140, size: 0.07, vel: [0.1, 0.8, 0], glow: true }],
+    update: (t, _dt, cam) => {
+      lavaTex.offset.y = -t * 0.035; lavaTex.offset.x = Math.sin(t * 0.1) * 0.05
+      lavaM.emissiveIntensity = 2.2 + Math.sin(t * 1.7) * 0.25
+      poolLight.intensity = 55 + Math.sin(t * 7) * 6 + Math.sin(t * 13) * 4
+      puff(t, cam)
+    },
+  }
+}
+
+function rome(ctx: Ctx): EnvBuild {
+  const { scene } = outdoor(ctx, { elev: 30, azim: 200, turbidity: 4, rayleigh: 1.2, fog: '#d8cdb8', density: 0.0026, sun: '#fff0d6', sunI: 3, hemi: ['#dfe9ff', '#8a7a5a', 0.5], hdri: ['clear', 0.9, 0.9] })
+  const r = rng(181)
+  const h: Height = (x, z) => away(x, z, 12, 45) * fbm(x * 0.01, z * 0.01, 3) * 8
+  add(scene, terrain(h, (_y, _s, x, z) => mix('#a89a62', '#7d7a48', 0.5 + fbm(x * 0.06, z * 0.06, 2)), { tex: 'leafy_grass', texSize: 3 }))
+  add(scene, meshAt(new THREE.PlaneGeometry(36, 30).rotateX(-Math.PI / 2), std(pbr('cobblestone_01', 9, 7.5)), CAST.x - 4, 0.04, -5, false))
+  const trav = std({ ...pbr('large_sandstone_blocks', 2, 2), color: '#f4ead6' })
+  // the arena: an elliptical wall of three arcade tiers and an attic, cut from one texture with see-through arches
+  const AX = -16, AZ = -100, A = 52, B = 42, H = 44
+  const bay = canvasTex(128, 512, (g, w, hh, rr) => {
+    g.fillStyle = '#c9b48c'; g.fillRect(0, 0, w, hh)
+    for (let i = 0; i < 1800; i++) { g.fillStyle = `rgba(${rr() < 0.5 ? '90,70,40' : '255,250,235'},${rr() * 0.18})`; g.fillRect(rr() * w, rr() * hh, 2 + rr() * 6, 1 + rr() * 3) }
+    g.fillStyle = 'rgba(80,60,30,0.35)'; for (let y = 0; y < hh; y += 12) g.fillRect(0, y, w, 1)
+    const tier = hh * 0.27
+    g.globalCompositeOperation = 'destination-out'; g.fillStyle = '#000' // fully opaque, so the holes are fully cut
+    for (let k = 0; k < 3; k++) { // arches, bottom tier first
+      const top = hh - tier * (k + 1) + tier * 0.22, bottom = hh - tier * k - tier * 0.06, x0 = w * 0.22, x1 = w * 0.78, rad = (x1 - x0) / 2
+      g.beginPath(); g.moveTo(x0, bottom); g.lineTo(x0, top + rad); g.arc(w / 2, top + rad, rad, Math.PI, 0); g.lineTo(x1, bottom); g.closePath(); g.fill()
+    }
+    g.fillRect(w * 0.38, hh * 0.07, w * 0.24, hh * 0.06) // attic window
+    g.globalCompositeOperation = 'source-over'
+    g.fillStyle = 'rgba(70,50,25,0.35)'
+    for (let k = 0; k < 4; k++) g.fillRect(0, hh - tier * k - (k ? 8 : 0), w, 8) // cornices
+    g.fillStyle = 'rgba(255,248,230,0.25)'; g.fillRect(0, 0, w * 0.1, hh); g.fillStyle = 'rgba(60,40,20,0.25)'; g.fillRect(w * 0.9, 0, w * 0.1, hh) // engaged columns
+  }, { repeat: [72, 1] })
+  bay.wrapT = THREE.ClampToEdgeWrapping
+  const arcade = std({ map: bay, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.9, bumpMap: grainTex(60), bumpScale: 0.6 })
+  for (const k of [1, 0.94]) {
+    const w = meshAt(new THREE.CylinderGeometry(1, 1, H * (k === 1 ? 1 : 0.86), 144, 1, true).scale(A * k, 1, B * k), arcade, AX, H * (k === 1 ? 0.5 : 0.43), AZ, true)
+    add(scene, w)
+  }
+  // seating (cavea) sloping down to the arena floor, seen through the arches
+  const cavea = new THREE.Mesh(new THREE.CylinderGeometry(0.93, 0.55, H * 0.75, 144, 6, true).scale(A, 1, B), std({ map: canvasTex(64, 256, (g, w, hh) => { g.fillStyle = '#c9b48c'; g.fillRect(0, 0, w, hh); g.fillStyle = 'rgba(70,50,25,0.45)'; for (let y = 0; y < hh; y += 8) g.fillRect(0, y, w, 3) }, { repeat: [40, 1] }), roughness: 0.95, side: THREE.DoubleSide }))
+  cavea.position.set(AX, H * 0.375, AZ); add(scene, cavea)
+  add(scene, meshAt(new THREE.CircleGeometry(1, 64).scale(A * 0.55, B * 0.55, 1).rotateX(-Math.PI / 2), std({ color: '#c8aa78', roughness: 1 }), AX, 0.3, AZ, false))
+  // forum: colonnade with entablature, broken columns, a triumphal arch
+  const colG = merge([at(new THREE.CylinderGeometry(0.5, 0.58, 8, 20, 1), 0, 4.5, 0), at(new THREE.BoxGeometry(1.4, 0.5, 1.4), 0, 8.75, 0), at(new THREE.BoxGeometry(1.4, 0.5, 1.4), 0, 0.25, 0)])
+  const cols: number[][] = []
+  for (let i = 0; i < 8; i++) cols.push([-22 + i * 3, 0, -18, 1, 0])
+  add(scene, instances(colG, trav, cols, true))
+  add(scene, meshAt(new THREE.BoxGeometry(23, 1.4, 1.8), trav, -11.5, 9.7, -18))
+  add(scene, instances(new THREE.CylinderGeometry(0.5, 0.58, 1, 20).translate(0, 0.5, 0), trav, [[-12, 0, -10, 2.2, 0], [-8.5, 0, -11, 1.3, 0], [8, 0, -12, 1.6, 0]], true))
+  const fallen = meshAt(new THREE.CylinderGeometry(0.5, 0.58, 5, 20), trav, -5, 0.55, -8); fallen.rotation.set(0, 0.5, Math.PI / 2); add(scene, fallen)
+  const archShape = new THREE.Shape([new THREE.Vector2(-8, 0), new THREE.Vector2(8, 0), new THREE.Vector2(8, 17), new THREE.Vector2(-8, 17)])
+  const hole = new THREE.Path(); hole.moveTo(-3, 0); hole.lineTo(3, 0); hole.lineTo(3, 8); hole.absarc(0, 8, 3, 0, Math.PI, false); hole.lineTo(-3, 0); archShape.holes.push(hole)
+  const arch = meshAt(new THREE.ExtrudeGeometry(archShape, { depth: 5, bevelEnabled: false }).scale(0.9, 0.9, 1), std({ ...pbr('large_sandstone_blocks', 0.25, 0.25), color: '#f4ead6' }), 20, 0, -36)
+  arch.rotation.y = -0.5; add(scene, arch, true)
+  // cypresses along the road, umbrella pines further out
+  const cypress = pineGeo(r, 1).scale(0.35, 1.5, 0.35)
+  const rows: number[][] = []
+  for (let i = 0; i < 12; i++) for (const x of [-30, 26]) rows.push([x, h(x, 6 - i * 9) - 0.1, 6 - i * 9, 0.9 + r() * 0.3, r() * 6])
+  add(scene, instances(cypress, vcMat({ roughness: 1 }), rows, true))
+  forestOf(scene, r, h, 40, 30, 170, [leafyGeo(r, 1.3, 0.26).scale(1.6, 0.8, 1.6)], [0.8, 1.3], (x, z) => Math.hypot(x - AX, z - AZ) > 62)
+  return { scene, exposure: 0.55, walk: { r: 20, ground: h }, dust: [{ color: '#efe2c0', n: 200, size: 0.05, vel: [0.4, 0.03, 0.1] }] }
+}
+
+/** A stylised, generic Mughal-style garden tomb: marble plinth, onion dome, four minarets, a reflecting pool. */
+function tajmahal(ctx: Ctx): EnvBuild {
+  const { scene, sun } = outdoor(ctx, { elev: 26, azim: 30, turbidity: 3.5, rayleigh: 1.2, fog: '#d6dde6', density: 0.0022, sun: '#fff3e0', sunI: 3, hemi: ['#e4eeff', '#5a6a40', 0.55], hdri: ['clear', 0.5] })
+  const r = rng(191)
+  const h: Height = (x, z) => away(x, z, 14, 60) * fbm(x * 0.01, z * 0.01, 2) * 3
+  add(scene, terrain(h, (_y, _s, x, z) => mix('#5d8f3c', '#47772e', 0.5 + fbm(x * 0.08, z * 0.08, 2)), { tex: 'leafy_grass', texSize: 3 }))
+  const marble = std({ ...pbr('marble_01', 3, 3), color: '#ffffff' }), marbleS = std({ ...pbr('marble_01', 0.6, 0.6), color: '#fbf8f2' })
+  const red = std({ ...pbr('large_sandstone_blocks', 2, 2), color: '#c46a4a' }), gold = std({ color: '#d8b25a', metalness: 0.9, roughness: 0.3 })
+  const PX = CAST.x - 4, TZ = -135
+  // reflecting pool with marble edges and cypress rows
+  const normals = new THREE.TextureLoader().load((import.meta.env?.BASE_URL ?? '/') + 'world/waternormals.jpg', t => { t.wrapS = t.wrapT = THREE.RepeatWrapping })
+  const pool = new Water(new THREE.PlaneGeometry(6, 86), { textureWidth: 512, textureHeight: 512, waterNormals: normals, sunDirection: sun.clone(), sunColor: 0xffffff, waterColor: 0x23525e, distortionScale: 0.5, fog: true })
+  pool.rotation.x = -Math.PI / 2; pool.position.set(PX, 0.12, -53); scene.add(pool)
+  for (const s of [-1, 1]) add(scene, meshAt(new THREE.BoxGeometry(2.2, 0.3, 86), marbleS, PX + s * 4.1, 0.15, -53), true)
+  add(scene, meshAt(new THREE.BoxGeometry(10.4, 0.3, 1), marbleS, PX, 0.15, -9.5), true)
+  const cyp = pineGeo(r, 1).scale(0.38, 1.4, 0.38), cyps: number[][] = []
+  for (let i = 0; i < 15; i++) for (const s of [-1, 1]) cyps.push([PX + s * 7.5, 0, -14 - i * 5.5, 0.95 + r() * 0.15, r() * 6])
+  add(scene, instances(cyp, vcMat({ roughness: 1 }), cyps, true))
+  const beds: number[][] = []
+  for (let i = 0; i < 8; i++) for (const s of [-1, 1]) beds.push([PX + s * 16, 0, -20 - i * 11, 1, 0])
+  add(scene, instances(new THREE.BoxGeometry(9, 0.5, 8).translate(0, 0.25, 0), std({ color: '#3f6f2a', roughness: 1 }), beds, true))
+  // plinth, main hall with arched iwans, drum and onion dome
+  const T = new THREE.Group(); T.position.set(PX, 0, TZ); T.scale.setScalar(0.72); add(scene, T)
+  T.add(meshAt(new THREE.BoxGeometry(60, 7, 60), marbleS, 0, 3.5, 0))
+  const hall = meshAt(new THREE.CylinderGeometry(17, 17, 26, 8), marbleS, 0, 20, 0); hall.rotation.y = Math.PI / 8; T.add(hall)
+  const iwan = (w: number, hh: number) => { const s = new THREE.Shape(); s.moveTo(-w / 2, 0); s.lineTo(w / 2, 0); s.lineTo(w / 2, hh - w * 0.55); s.quadraticCurveTo(w / 2, hh - w * 0.1, 0, hh); s.quadraticCurveTo(-w / 2, hh - w * 0.1, -w / 2, hh - w * 0.55); s.closePath(); return new THREE.ShapeGeometry(s, 16) }
+  const shade = std({ color: '#6c6a70', roughness: 0.9 }), frame = std({ color: '#f2eee6', roughness: 0.5 })
+  const face = 17 * Math.cos(Math.PI / 8)
+  for (let k = 0; k < 4; k++) {
+    const g = new THREE.Group(); g.rotation.y = k * Math.PI / 2; T.add(g)
+    g.add(meshAt(new THREE.BoxGeometry(14, 24, 0.8), frame, 0, 20, face + 0.2))
+    g.add(meshAt(iwan(9, 18), shade, 0, 8.5, face + 0.65, false))
+    for (const s of [-1, 1]) for (const y of [8.5, 19]) g.add(meshAt(iwan(3.6, 8), shade, s * 10.3, y, face - 1.2, false))
+  }
+  T.add(meshAt(new THREE.CylinderGeometry(10, 10, 6, 40), marbleS, 0, 36, 0))
+  const onion = [[10, 0], [11.3, 2], [12.4, 5], [12.2, 8], [10.8, 11.2], [8, 14.4], [4.8, 17], [2.2, 19], [0.8, 20.4], [0, 21]].map(([x, y]) => new THREE.Vector2(x, y))
+  T.add(meshAt(new THREE.LatheGeometry(onion, 64), marble, 0, 39, 0))
+  T.add(meshAt(merge([at(new THREE.CylinderGeometry(0.15, 0.3, 4, 8), 0, 2, 0), at(new THREE.SphereGeometry(0.6, 12, 8), 0, 1.2, 0), at(new THREE.SphereGeometry(0.45, 12, 8), 0, 2.6, 0), at(new THREE.ConeGeometry(0.3, 1.2, 8), 0, 4.4, 0)]), gold, 0, 59.5, 0))
+  // chhatris on the roof corners and atop the minarets
+  const chhatri = (s: number) => {
+    const g = new THREE.Group()
+    for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; g.add(meshAt(new THREE.CylinderGeometry(0.12 * s, 0.12 * s, 3 * s, 8), marbleS, Math.cos(a) * 1.6 * s, 1.5 * s, Math.sin(a) * 1.6 * s)) }
+    g.add(meshAt(new THREE.CylinderGeometry(2 * s, 2 * s, 0.4 * s, 16), marbleS, 0, 3.1 * s, 0))
+    g.add(meshAt(new THREE.LatheGeometry(onion, 24).scale(0.17 * s, 0.17 * s, 0.17 * s), marble, 0, 3.3 * s, 0))
+    return g
+  }
+  for (const [x, z] of [[-11, -11], [11, -11], [-11, 11], [11, 11]]) { const c = chhatri(1.3); c.position.set(x, 33, z); T.add(c) }
+  for (const [x, z] of [[-27, -27], [27, -27], [-27, 27], [27, 27]]) {
+    const m = new THREE.Group(); m.position.set(x, 7, z); T.add(m)
+    m.add(meshAt(new THREE.CylinderGeometry(1.4, 1.9, 40, 20), marbleS, 0, 20, 0))
+    for (const y of [12, 25, 37]) m.add(meshAt(new THREE.CylinderGeometry(2.6, 2.2, 0.6, 20), marbleS, 0, y, 0))
+    const c = chhatri(0.9); c.position.y = 40; m.add(c)
+  }
+  // red sandstone side halls and the garden wall
+  for (const s of [-1, 1]) {
+    add(scene, meshAt(new THREE.BoxGeometry(14, 10, 28), red, PX + s * 42, 5, TZ), true)
+    for (const dz of [-8, 0, 8]) add(scene, meshAt(new THREE.SphereGeometry(3.2, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), marbleS, PX + s * 42, 10, TZ + dz))
+    add(scene, meshAt(new THREE.BoxGeometry(1.5, 5, 150), red, PX + s * 75, 2.5, -60))
+  }
+  return { scene, exposure: 0.52, walk: { r: 22, ground: h }, dust: [{ color: '#fff8dc', n: 160, size: 0.05, vel: [0.15, 0.05, 0], glow: true }], update: t => { pool.material.uniforms.time.value = t * 0.3 } }
+}
+
+export const BUILDERS: Record<Env, (ctx: Ctx) => EnvBuild> = { classroom, ancient, medieval, industrial, modern, future, space, ocean, forest, desert, mountains, city, lab, body, mars, cell, volcano, rome, tajmahal }

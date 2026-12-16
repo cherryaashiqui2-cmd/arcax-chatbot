@@ -4,16 +4,18 @@ import type { Engine } from './world/engine' // type-only: the engine (and three
 import './world.css'
 
 export type Env = 'classroom' | 'ancient' | 'medieval' | 'industrial' | 'modern' | 'future' | 'space' | 'ocean' | 'forest' | 'desert' | 'mountains' | 'city' | 'lab' | 'body'
+  | 'mars' | 'cell' | 'volcano' | 'rome' | 'tajmahal'
 /** to: "1857" or "Egypt"; forward: travelling into the future (time trips only). */
 export type Trip = { kind: 'time' | 'place'; to: string; label: string; forward?: boolean }
 /** Another learner online in the same class (never the user). */
 export type Classmate = { id: string; name: string; state: 'idle' | 'hand' | 'talking'; gender?: 'male' | 'female' | null } // no gender: picked from the id
 export type Bubble = { id: string; text: string; key: number }
-export const ENVS: Env[] = ['classroom', 'ancient', 'medieval', 'industrial', 'modern', 'future', 'space', 'ocean', 'forest', 'desert', 'mountains', 'city', 'lab', 'body']
+export const ENVS: Env[] = ['classroom', 'ancient', 'medieval', 'industrial', 'modern', 'future', 'space', 'ocean', 'forest', 'desert', 'mountains', 'city', 'lab', 'body', 'mars', 'cell', 'volcano', 'rome', 'tajmahal']
 
 type Props = { env: Env; trip: Trip | null; tripId: number; robotState: RobotState; onArrive?: () => void; className?: string; lookAround?: boolean
   classmates?: Classmate[]; bubbles?: Bubble[] // classroom only: up to 12 seated, the rest as "+N more"
-  gender?: 'male' | 'female' | null } // the user's own student; not set = female
+  gender?: 'male' | 'female' | null // the user's own student; not set = female
+  walk?: boolean } // WASD/arrows, a joystick on touch screens, and Sit in the classroom
 const TRIP_MS = 7000
 const NOW = new Date().getFullYear()
 
@@ -28,22 +30,23 @@ const fmtYear = (y: number) => (y < 0 ? `${-y} BC` : String(y))
 const ease = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2)
 
 /** 3D learning world behind the tutor, plus the time/travel machine cutscene. Plays a trip whenever tripId changes (not on mount). */
-export default function World({ env, trip, tripId, robotState, onArrive, className, lookAround = true, classmates, bubbles, gender }: Props): JSX.Element {
+export default function World({ env, trip, tripId, robotState, onArrive, className, lookAround = true, classmates, bubbles, gender, walk = true }: Props): JSX.Element {
   const host = useRef<HTMLDivElement>(null)
   const engine = useRef<Engine | null>(null)
   const [mode, setMode] = useState<'loading' | 'ready' | 'fallback'>('loading')
   const [playing, setPlaying] = useState<{ trip: Trip; id: number } | null>(null)
   const [flash, setFlash] = useState(0) // white arrival flash fading out over the revealed world
-  const latest = useRef({ env, robotState, onArrive, lookAround, classmates, gender })
-  latest.current = { env, robotState, onArrive, lookAround, classmates, gender }
+  const [seated, setSeated] = useState(false)
+  const latest = useRef({ env, robotState, onArrive, lookAround, classmates, gender, walk })
+  latest.current = { env, robotState, onArrive, lookAround, classmates, gender, walk }
   const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
 
   useEffect(() => {
     let disposed = false
     import('./world/engine').then(m => {
       if (disposed || !host.current) return
-      const e = m.createEngine(host.current)
-      e.setEnv(latest.current.env); e.setState(latest.current.robotState); e.setLookAround(latest.current.lookAround); e.setClassmates(latest.current.classmates ?? []); e.setGender(latest.current.gender)
+      const e = m.createEngine(host.current, setSeated)
+      e.setEnv(latest.current.env); e.setState(latest.current.robotState); e.setLookAround(latest.current.lookAround); e.setClassmates(latest.current.classmates ?? []); e.setGender(latest.current.gender); e.setWalk(latest.current.walk)
       engine.current = e
       setMode('ready')
     }).catch(() => { if (!disposed) setMode('fallback') })
@@ -54,6 +57,7 @@ export default function World({ env, trip, tripId, robotState, onArrive, classNa
   useEffect(() => { engine.current?.setLookAround(lookAround) }, [lookAround, mode])
   useEffect(() => { engine.current?.setClassmates(classmates ?? []) }, [classmates, mode])
   useEffect(() => { engine.current?.setGender(gender) }, [gender, mode])
+  useEffect(() => { engine.current?.setWalk(walk) }, [walk, mode])
   const seenBubble = useRef(new Set<number>())
   useEffect(() => { // each bubble key shows once
     if (!engine.current) return
@@ -91,9 +95,45 @@ export default function World({ env, trip, tripId, robotState, onArrive, classNa
   return (
     <div className={['world', className].filter(Boolean).join(' ')} data-env={env} data-cutscene={playing ? 'playing' : 'idle'} data-mode={mode}>
       <div ref={host} className="world-host" aria-hidden="true" />
+      {walk && mode === 'ready' && !playing && (coarse || env === 'classroom') && (
+        <div className="world-controls">
+          {coarse && <Joystick onMove={(x, y) => engine.current?.setStick(x, y)} />}
+          {env === 'classroom' && <button type="button" className="world-sit" aria-pressed={seated} onClick={() => engine.current?.sit(!seated)}>{seated ? '🧍 Stand up' : '🪑 Sit'}</button>}
+        </div>
+      )}
       {flash > 0 && <div key={flash} className="world-afterflash" onAnimationEnd={() => setFlash(0)} />}
       {playing && (reduced ? <div className="world-xfade" data-env={env} /> :
         <Cutscene key={playing.id} trip={playing.trip} live={mode === 'ready'} onSkip={() => finish.current()} />)}
+    </div>
+  )
+}
+
+const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
+
+/** On-screen stick for touch screens: x right, y forward, each -1..1. */
+function Joystick({ onMove }: { onMove: (x: number, y: number) => void }) {
+  const knob = useRef<HTMLDivElement>(null), drag = useRef<{ id: number; x: number; y: number } | null>(null)
+  const R = 40
+  const move = (e: React.PointerEvent) => {
+    const d = drag.current
+    if (!d || d.id !== e.pointerId) return
+    let dx = e.clientX - d.x, dy = e.clientY - d.y
+    const len = Math.hypot(dx, dy)
+    if (len > R) { dx *= R / len; dy *= R / len }
+    if (knob.current) knob.current.style.transform = `translate(${dx}px, ${dy}px)`
+    onMove(dx / R, -dy / R)
+  }
+  const end = (e: React.PointerEvent) => {
+    if (drag.current?.id !== e.pointerId) return
+    drag.current = null
+    if (knob.current) knob.current.style.transform = ''
+    onMove(0, 0)
+  }
+  return (
+    <div className="world-joy" role="application" aria-roledescription="joystick" aria-label="Walk: drag to move your student"
+      onPointerDown={e => { const r = e.currentTarget.getBoundingClientRect(); drag.current = { id: e.pointerId, x: r.left + r.width / 2, y: r.top + r.height / 2 }; e.currentTarget.setPointerCapture(e.pointerId); move(e) }}
+      onPointerMove={move} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}>
+      <div ref={knob} className="world-joy-knob" />
     </div>
   )
 }

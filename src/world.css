@@ -19,6 +19,11 @@
 [data-env='mountains'] { --world-bg: linear-gradient(180deg, #7eaee6 0%, #e9f1fa 45%, #8a9aa6 55%, #4f6e35 75%, #3f5530 100%); }
 [data-env='city'] { --world-bg: linear-gradient(180deg, #2c2a4a 0%, #ff9a6a 50%, #3a3d47 58%, #1d1f26 100%); }
 [data-env='lab'] { --world-bg: linear-gradient(180deg, #eef3f6 0%, #d8dde3 60%, #b8c0c8 100%); }
+[data-env='mars'] { --world-bg: linear-gradient(180deg, #5e3e30 0%, #c99a74 50%, #b8643c 58%, #6e3622 100%); }
+[data-env='cell'] { --world-bg: radial-gradient(ellipse at 35% 35%, #8b4fd6 0%, #1c3a86 45%, #0b1631 100%); }
+[data-env='volcano'] { --world-bg: linear-gradient(180deg, #191313 0%, #8a4a32 46%, #c4643c 50%, #2a201c 56%, #120c0a 100%); }
+[data-env='rome'] { --world-bg: linear-gradient(180deg, #7eb0e0 0%, #e8dcc0 55%, #c9b48c 62%, #8a7a5a 100%); }
+[data-env='tajmahal'] { --world-bg: linear-gradient(180deg, #8ab8e8 0%, #f4f1ea 52%, #5d8f3c 60%, #47772e 100%); }
 [data-env='body'] { --world-bg: radial-gradient(ellipse at 50% 55%, #e05a6a 0%, #a8142a 40%, #2a0508 100%); }
 
 /* reduced motion: a 1s crossfade instead of the cutscene */
@@ -47,3 +52,18 @@
 @keyframes world-flash { 0% { opacity: 0; } 30% { opacity: 1; } 100% { opacity: 1; } }
 .world-afterflash { position: absolute; inset: 0; z-index: 1; background: #fff; pointer-events: none; animation: world-afterflash 0.8s ease-out both; }
 @keyframes world-afterflash { to { opacity: 0; } }
+
+/* walking: joystick (touch screens) and Sit, bottom-left above the app's input bar (the app can set --world-controls-bottom) */
+.world-controls { position: absolute; left: max(16px, env(safe-area-inset-left)); bottom: var(--world-controls-bottom, 112px); z-index: 1;
+  display: flex; align-items: flex-end; gap: 12px; }
+.world-joy { position: relative; width: 104px; height: 104px; border-radius: 50%; touch-action: none; cursor: grab;
+  background: rgba(12, 10, 30, 0.28); border: 2px solid rgba(255, 255, 255, 0.45); backdrop-filter: blur(6px); }
+.world-joy-knob { position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; pointer-events: none;
+  background: rgba(255, 255, 255, 0.85); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35); }
+.world-sit { padding: 10px 16px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.4); background: rgba(12, 10, 30, 0.5); color: #fff;
+  font: inherit; font-weight: 600; cursor: pointer; backdrop-filter: blur(8px); }
+.world-sit:hover, .world-sit:focus-visible, .world-sit[aria-pressed='true'] { background: rgba(124, 92, 255, 0.75); }
+@media (max-width: 760px) { /* phones: clear the input bar and the bottom tab bar */
+  .world-controls { bottom: var(--world-controls-bottom, 172px); }
+  .world-joy { width: 92px; height: 92px; }
+}

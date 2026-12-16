@@ -33,7 +33,7 @@ const freeSprite = (s: THREE.Sprite) => { s.removeFromParent(); s.material.map?.
 type Seat = {
   id: string; gender: Gender; state: Classmate['state']; wrap: THREE.Group; tag: THREE.Sprite; phase: number
   mixer?: THREE.AnimationMixer; head?: THREE.Object3D; torso?: THREE.Object3D; arm?: THREE.Object3D; fore?: THREE.Object3D; fist?: THREE.Object3D
-  bubble?: { s: THREE.Sprite; age: number }; mats: THREE.Material[]
+  bubble?: { s: THREE.Sprite; age: number }; mats: THREE.Material[]; look: number
 }
 
 export function createClassmates(lowEnd: boolean) {
@@ -91,7 +91,7 @@ export function createClassmates(lowEnd: boolean) {
         let i = -1
         for (let k = 0; k < MAX; k++) if (!bySeat[(start + k) % MAX]) { i = (start + k) % MAX; break }
         if (i < 0 || !seats[i]) continue // full: counted in "+N more"
-        s = { id: c.id, gender, state: c.state, wrap: new THREE.Group(), tag: label(c.name.slice(0, 20), false), phase: (hash(c.id) % 1000) / 100, mats: [] }
+        s = { id: c.id, gender, state: c.state, wrap: new THREE.Group(), tag: label(c.name.slice(0, 20), false), phase: (hash(c.id) % 1000) / 100, mats: [], look: 0 }
         s.wrap.position.set(seats[i][0], 0, seats[i][1]); s.wrap.rotation.y = Math.PI
         s.tag.position.set(0, 1.9, 0); s.wrap.add(s.tag)
         group.add(s.wrap); bySeat[i] = s
@@ -127,7 +127,8 @@ export function createClassmates(lowEnd: boolean) {
     bone.getWorldQuaternion(pq); pq.premultiply(q)
     bone.parent!.getWorldQuaternion(q); bone.quaternion.copy(q.invert().multiply(pq))
   }
-  const update = (t: number, dt: number) => {
+  /** focus: who is talking (robot or student), else everyone faces the board unless a classmate talks. */
+  const update = (t: number, dt: number, focus: THREE.Vector3 | null = null) => {
     for (const s of bySeat) if (s?.bubble) { // bubbles animate every frame
       const e = (s.bubble.age += dt), m = s.bubble.s.material
       m.opacity = Math.min(1, e / 0.25) * Math.min(1, (BUBBLE_S - e) / 0.5)
@@ -137,12 +138,17 @@ export function createClassmates(lowEnd: boolean) {
     acc += dt
     if (acc < 1 / 30) return // skeletons at 30 fps
     const step = acc; acc = 0
+    const talker = bySeat.find(s => s?.state === 'talking')
     for (const s of bySeat) {
       if (!s?.mixer) continue
       s.mixer.update(step) // re-applies the held sitting pose
-      if (s.torso) s.torso.rotation.x += Math.sin(t * 1.7 + s.phase) * 0.025
+      const at = talker && talker !== s ? talker.wrap.position : focus
+      // seats face -z (the board); turn toward whoever talks, as far as a seated person can
+      const want = at ? Math.max(-1.4, Math.min(1.4, Math.atan2(-(at.x - s.wrap.position.x), -(at.z - s.wrap.position.z)))) : 0
+      s.look += (want - s.look) * (1 - Math.exp(-step * 4))
+      if (s.torso) { s.torso.rotation.x += Math.sin(t * 1.7 + s.phase) * 0.025; s.torso.rotation.y += s.look * 0.35 }
       if (s.head) {
-        s.head.rotation.y += Math.sin(t * 0.4 + s.phase) * 0.2
+        s.head.rotation.y += s.look * 0.65 + Math.sin(t * 0.4 + s.phase) * (at ? 0.05 : 0.2)
         if (s.state === 'talking') s.head.rotation.x += Math.sin(t * 9 + s.phase) * 0.09
       }
       if (s.state === 'hand' && s.arm && s.fore) { // point the right upper arm straight up, forearm following

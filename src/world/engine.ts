@@ -1,6 +1,6 @@
 // Renderer, camera, look-around, env switching and the time/travel cutscenes. Loaded lazily by World.tsx.
 import { THREE, CAST, EYE, canvasTex, glowTex, puffTex, planetTex, sky, rng } from './kit'
-import { BUILDERS, type Env, type EnvBuild } from './envs'
+import { BUILDERS, type Env, type EnvBuild, type Dust, type Walk } from './envs'
 import { buildAvatar, buildPod } from './cast'
 import { createClassmates, type Classmate } from './classmates'
 import { buildRobot, type RobotState } from '../Robot'
@@ -12,6 +12,11 @@ export type Engine = {
   setLookAround(on: boolean): void
   setClassmates(list: Classmate[]): void
   setGender(g: 'male' | 'female' | null | undefined): void
+  /** Walking with WASD/arrows or the joystick (stick: x right, y forward, each -1..1). */
+  setWalk(on: boolean): void
+  setStick(x: number, y: number): void
+  /** Classroom: sit at the nearest free desk (or stand up); returns whether the student is now seated. */
+  sit(on: boolean): boolean
   bubble(id: string, text: string): void
   startTrip(kind: 'time' | 'place', forward: boolean, ms: number): void
   endTrip(): void
@@ -33,10 +38,38 @@ function disposeScene(scene: THREE.Scene) {
   scene.userData.dead = true // late HDRI loads check this
 }
 
-export function createEngine(host: HTMLElement): Engine {
+/** Drifting particles in a box that wraps around the camera, so they are everywhere without many points. */
+function makeDust(list: Dust[]) {
+  const B = 22
+  return list.map(d => {
+    const n = d.n ?? 300, base = new Float32Array(n * 3), pos = new Float32Array(n * 3), r = rng(n)
+    for (let i = 0; i < n * 3; i++) base[i] = (r() - 0.5) * B
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+    const pts = new THREE.Points(g, new THREE.PointsMaterial({ map: glowTex(), color: d.color, size: d.size ?? 0.06, transparent: true, opacity: d.glow ? 0.9 : 0.65, depthWrite: false, blending: d.glow ? THREE.AdditiveBlending : THREE.NormalBlending, toneMapped: !d.glow }))
+    pts.frustumCulled = false
+    const [vx, vy, vz] = d.vel ?? [0.2, 0, 0], wrap = (v: number) => ((v % B) + B * 1.5) % B - B / 2
+    const update = (t: number, cam: THREE.Vector3) => {
+      for (let i = 0; i < n; i++) {
+        const k = i * 3, w = Math.sin(t * 0.7 + i) * 0.3
+        pos[k] = cam.x + wrap(base[k] + vx * t + w - cam.x); pos[k + 1] = cam.y + wrap(base[k + 1] + vy * t - cam.y); pos[k + 2] = cam.z + wrap(base[k + 2] + vz * t + w - cam.z)
+      }
+      g.attributes.position.needsUpdate = true
+    }
+    return { pts, update }
+  })
+}
+const angleTo = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b)) // shortest turn from b to a
+function clampWalk(w: Walk | undefined, x: number, z: number): [number, number] {
+  if (w?.box) { const [x0, x1, z0, z1] = w.box; return [Math.min(x1, Math.max(x0, x)), Math.min(z1, Math.max(z0, z))] }
+  const r = w?.r ?? 8, dx = x - CAST.x, dz = z - CAST.z, d = Math.hypot(dx, dz)
+  return d > r ? [CAST.x + dx / d * r, CAST.z + dz / d * r] : [x, z]
+}
+
+export function createEngine(host: HTMLElement, onSeat?: (seated: boolean) => void): Engine {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }) // throws without WebGL
   const desktop = matchMedia('(pointer: fine)').matches
-  renderer.setPixelRatio(Math.min(devicePixelRatio, desktop ? 2 : 1.5))
+  const basePR = Math.min(devicePixelRatio, desktop ? 2 : 1.5) // never above 2
+  renderer.setPixelRatio(basePR)
   renderer.outputColorSpace = THREE.SRGBColorSpace
   renderer.toneMapping = THREE.ACESFilmicToneMapping
   renderer.shadowMap.enabled = true
@@ -57,14 +90,19 @@ export function createEngine(host: HTMLElement): Engine {
   const fill = new THREE.DirectionalLight('#ffffff', 0.7) // soft key from the camera side so the cast reads in backlit scenes
   fill.position.set(CAST.x - 2, 4, 9); fill.target.position.copy(CAST)
   cast.add(robot.group, avatar.group, fill, fill.target)
+  const walker = { x: 0, y: 0, z: 0, ry: -0.25, seated: false, moving: false } // the student's offset from AVATAR_POS
+  const follow = new THREE.Vector3(), robotOff = new THREE.Vector3(), fillBase = fill.position.clone()
   const standCast = () => {
     robot.group.position.copy(ROBOT_POS); robot.group.scale.setScalar(ROBOT_S); robot.group.rotation.y = 0.12
     avatar.group.position.copy(AVATAR_POS); avatar.group.scale.setScalar(0.9); avatar.group.rotation.y = -0.25
     cast.position.set(0, cur?.build.castY ?? 0, 0); cast.rotation.set(0, 0, 0)
+    if (walker.seated) onSeat?.(false)
+    Object.assign(walker, { x: 0, y: 0, z: 0, ry: -0.25, seated: false, moving: false }); follow.set(0, 0, 0); robotOff.set(0, 0, 0)
   }
 
   const mates = createClassmates(!desktop || innerWidth < 700)
-  let cur: { env: Env; build: EnvBuild } | null = null, state: RobotState = 'idle', lookOn = true
+  let cur: { env: Env; build: EnvBuild } | null = null, state: RobotState = 'idle', lookOn = true, walkOn = true
+  let dust: ReturnType<typeof makeDust> = [], suns: { l: THREE.DirectionalLight; p: THREE.Vector3; t: THREE.Vector3 }[] = []
   const setEnv = (env: Env) => {
     if (cur?.env === env) return
     const old = cur
@@ -73,7 +111,77 @@ export function createEngine(host: HTMLElement): Engine {
     if (old) { old.build.scene.remove(cast); disposeScene(old.build.scene) }
     if (env === 'classroom') mates.attach(cur.build.scene, cur.build.seats)
     avatar.helmet.visible = !!cur.build.helmet
+    dust = makeDust(cur.build.dust ?? []); dust.forEach(d => { d.pts.visible = quality < 3; cur!.build.scene.add(d.pts) })
+    suns = [] // shadow-casting lights follow the student so shadows stay around them
+    cur.build.scene.traverse(o => { const l = o as THREE.DirectionalLight; if (l.isDirectionalLight && l.castShadow) { if (quality >= 2) l.castShadow = false; suns.push({ l, p: l.position.clone(), t: l.target.position.clone() }) } })
+    perf.since = performance.now(); perf.sum = perf.n = 0
     if (!trip) { cur.build.scene.add(cast); standCast() }
+  }
+
+  // ---------- quality: step down when frames take longer than 22 ms ----------
+  let quality = 0
+  const perf = { since: performance.now(), sum: 0, n: 0 }
+  const measure = (now: number, ms: number) => {
+    if (now - perf.since < 2500 || quality >= 3) return // skip the warm-up (shader compiles, model loads)
+    perf.sum += ms; perf.n++
+    if (perf.n < 60 && now - perf.since < 4500) return // judge ~60 frames, or 2 s on very slow devices
+    if (perf.sum / perf.n > 22) {
+      quality++
+      renderer.setPixelRatio(Math.max(0.6, basePR * [1, 0.8, 0.65, 0.5][quality]))
+      if (quality === 2) suns.forEach(s => { s.l.castShadow = false })
+      if (quality === 3) dust.forEach(d => { d.pts.visible = false })
+    }
+    perf.since = now; perf.sum = perf.n = 0
+  }
+
+  // ---------- walking: WASD / arrows / joystick, camera and robot follow ----------
+  const keys = new Set<string>(), stick = { x: 0, y: 0 }
+  const KEYS: Record<string, string> = { KeyW: 'f', ArrowUp: 'f', KeyS: 'b', ArrowDown: 'b', KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r', ShiftLeft: 'run', ShiftRight: 'run' }
+  const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.getAttribute('role') === 'textbox')
+  const onKey = (e: KeyboardEvent) => {
+    const k = KEYS[e.code]
+    if (!k) return
+    if (e.type === 'keyup') { keys.delete(k); return }
+    if (!walkOn || trip || typing(e.target) || e.ctrlKey || e.metaKey || e.altKey) return
+    keys.add(k)
+    if (k !== 'run') e.preventDefault() // arrows would scroll the page
+  }
+  const clearKeys = () => keys.clear()
+  addEventListener('keydown', onKey); addEventListener('keyup', onKey); addEventListener('blur', clearKeys)
+  const sit = (on: boolean) => {
+    const chairs = cur?.build.chairs
+    if (on && chairs?.length && !trip) {
+      const px = AVATAR_POS.x + walker.x, pz = AVATAR_POS.z + walker.z, d = (c: [number, number]) => Math.hypot(c[0] - px, c[1] - pz)
+      const c = chairs.reduce((a, b) => (d(b) < d(a) ? b : a))
+      Object.assign(walker, { x: c[0] - AVATAR_POS.x, z: c[1] - AVATAR_POS.z, ry: Math.PI, seated: true })
+    } else if (!on && walker.seated) { walker.seated = false; walker.z += 0.55 } // step out beside the chair
+    onSeat?.(walker.seated)
+    return walker.seated
+  }
+  let camYaw = 0
+  const walkStep = (dt: number) => {
+    const b = cur!.build
+    const f = (keys.has('f') ? 1 : 0) - (keys.has('b') ? 1 : 0) + stick.y, s = (keys.has('r') ? 1 : 0) - (keys.has('l') ? 1 : 0) + stick.x
+    const mag = Math.min(1, Math.hypot(f, s))
+    walker.moving = walkOn && mag > 0.15
+    if (walker.moving) {
+      if (walker.seated) sit(false)
+      const sp = (keys.has('run') ? 4.2 : 2.2) * mag / Math.hypot(f, s), c = Math.cos(camYaw), sn = Math.sin(camYaw)
+      const dx = (-sn * f + c * s) * sp * dt, dz = (-c * f - sn * s) * sp * dt
+      const [x, z] = clampWalk(b.walk, AVATAR_POS.x + walker.x + dx, AVATAR_POS.z + walker.z + dz)
+      walker.x = x - AVATAR_POS.x; walker.z = z - AVATAR_POS.z
+      walker.ry += angleTo(Math.atan2(dx, dz), walker.ry) * (1 - Math.exp(-dt * 10))
+    }
+    const g = b.walk?.ground, ax = AVATAR_POS.x + walker.x, az = AVATAR_POS.z + walker.z
+    walker.y = g ? g(ax, az) : 0
+    avatar.group.position.set(ax, walker.y, az); avatar.group.rotation.y = walker.ry
+    const k = 1 - Math.exp(-dt * 2.5) // the robot drifts after the student
+    robotOff.x += (walker.x - robotOff.x) * k; robotOff.z += (walker.z - robotOff.z) * k
+    const rx = ROBOT_POS.x + robotOff.x, rz = ROBOT_POS.z + robotOff.z
+    robot.group.position.set(rx, ROBOT_POS.y + (g ? g(rx, rz) : 0), rz)
+    follow.lerp(new THREE.Vector3(walker.x, walker.y, walker.z), 1 - Math.exp(-dt * 3))
+    for (const sn of suns) { sn.l.position.copy(sn.p).add(follow); sn.l.target.position.copy(sn.t).add(follow) }
+    fill.position.copy(fillBase).add(follow); fill.target.position.copy(CAST).add(follow)
   }
 
   // ---------- framing + look around ----------
@@ -113,6 +221,8 @@ export function createEngine(host: HTMLElement): Engine {
     if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix() }
     let yaw0 = 0, pitch0 = -0.05 + (cur?.build.pitch ?? 0)
     if (classView) { camera.position.x += 4.9; camera.position.y += 1.25; camera.position.z += 2.6; yaw0 = 0.62; pitch0 = -0.16 }
+    camera.position.add(follow) // follow the walking student
+    camYaw = yaw0 + look.yaw
     camera.rotation.set(pitch0 + look.pitch + Math.sin(t * 0.09) * 0.01 * drift, yaw0 + look.yaw + Math.sin(t * 0.06) * 0.03 * drift, 0)
     if (shake > 0) { camera.position.x += (Math.random() - 0.5) * shake * 0.15; camera.position.y += (Math.random() - 0.5) * shake * 0.15; shake = Math.max(0, shake - dt * 1.6) }
   }
@@ -146,8 +256,9 @@ export function createEngine(host: HTMLElement): Engine {
   // ---------- loop ----------
   let raf = 0, last = performance.now()
   const seed = 12.3
+  const focus = new THREE.Vector3()
   const frame = (now: number) => {
-    const dt = Math.min(0.1, (now - last) / 1000), t = now / 1000 + seed
+    const raw = now - last, dt = Math.min(0.1, raw / 1000), t = now / 1000 + seed
     last = now
     if (trip && cut) {
       const p = Math.min(1, (now - trip.t0) / trip.ms)
@@ -159,11 +270,14 @@ export function createEngine(host: HTMLElement): Engine {
       renderer.toneMappingExposure = sc.exposure
       renderer.render(sc.scene, camera)
     } else if (cur) {
+      measure(now, raw)
       robot.update(state, t, dt, { board: true })
-      avatar.update(t, state, false, dt)
+      walkStep(dt)
+      avatar.update(t, state, walker.seated, dt, walker.moving)
       cur.build.update?.(t, dt, camera)
-      if (cur.env === 'classroom') mates.update(t, dt)
+      if (cur.env === 'classroom') mates.update(t, dt, state === 'talking' ? robot.group.getWorldPosition(focus) : state === 'listening' ? avatar.group.getWorldPosition(focus) : null)
       frameEnvCamera(t, dt)
+      for (const d of dust) d.update(t, camera.position)
       renderer.toneMappingExposure = cur.build.exposure
       renderer.render(cur.build.scene, camera)
     }
@@ -178,10 +292,12 @@ export function createEngine(host: HTMLElement): Engine {
 
   return {
     setEnv, setState: s => { state = s }, setLookAround: on => { lookOn = on }, startTrip, endTrip,
+    setWalk: on => { walkOn = on; if (!on) { keys.clear(); stick.x = stick.y = 0 } }, setStick: (x, y) => { stick.x = x; stick.y = y }, sit,
     setGender: g => avatar.setGender(g ?? 'female'), setClassmates: list => mates.set(list), bubble: (id, text) => mates.bubble(id, text),
     dispose: () => {
       cancelAnimationFrame(raf)
       document.removeEventListener('visibilitychange', sync)
+      removeEventListener('keydown', onKey); removeEventListener('keyup', onKey); removeEventListener('blur', clearKeys)
       ro.disconnect()
       cast.removeFromParent()
       mates.dispose(); mates.attach(null, undefined)

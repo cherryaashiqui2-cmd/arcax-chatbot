@@ -1,6 +1,6 @@
 // Where a Live Tutor lesson happens: the AI's ```scene block, validated (it is model output).
 export const ENV_NAMES = ['classroom', 'ancient', 'medieval', 'industrial', 'modern', 'future', 'space', 'ocean', 'forest', 'desert',
-  'mountains', 'city', 'lab', 'body'] as const
+  'mountains', 'city', 'lab', 'body', 'mars', 'cell', 'volcano', 'rome', 'tajmahal'] as const
 export type EnvName = (typeof ENV_NAMES)[number]
 export interface Scene { env: EnvName; travel: 'time' | 'place' | 'none'; to: string; label: string; forward?: boolean }
 
@@ -34,14 +34,19 @@ export function lastScene(texts: string[]): Scene | null {
 
 // Places a student may ask for, for when the AI forgets its scene block (the free model sometimes does).
 const GUESS: [RegExp, EnvName, string][] = [
-  [/\b(egypt|pyramid|pharaoh|sphinx|nile|mummy|mummies|ancient|greece|greek|rome|roman|indus|harappa)/i, 'ancient', 'Ancient times'],
+  [/\b(taj mahal|shah jahan|mughal|agra)/i, 'tajmahal', 'Taj Mahal · 1648'],
+  [/\b(rome|roman|colosseum|gladiators?|julius caesar)/i, 'rome', 'Ancient Rome'],
+  [/\b(egypt|pyramid|pharaoh|sphinx|nile|mummy|mummies|ancient|greece|greek|indus|harappa)/i, 'ancient', 'Ancient times'],
+  [/\b(mars|red planet|rover)/i, 'mars', 'Mars'],
+  [/\b(volcano(?:es)?|volcanic|lava|magma|erupt\w*|pompeii|vesuvius|krakatoa)/i, 'volcano', 'A volcano'],
+  [/\b(inside a cell|animal cell|plant cell|mitochondria|nucleus|ribosomes?|cell biology|organelles?)/i, 'cell', 'Inside a cell'],
   [/\b(castle|knight|medieval|middle ages|king arthur)/i, 'medieval', 'Medieval times'],
   [/\b(industrial revolution|factory|factories|steam engine)/i, 'industrial', 'Industrial revolution'],
   [/\b(space|moon|planet|mars|galaxy|star|stars|solar system|astronaut|orbit)/i, 'space', 'Space'],
   [/\b(ocean|sea|beach|underwater|coral|whale|shark|island)/i, 'ocean', 'The ocean'],
   [/\b(forest|jungle|rainforest|trees|wildlife)/i, 'forest', 'The forest'],
   [/\b(desert|sahara|thar|camel)/i, 'desert', 'The desert'],
-  [/\b(mountain|himalaya|everest|volcano|glacier)/i, 'mountains', 'The mountains'],
+  [/\b(mountain|himalaya|everest|glacier)/i, 'mountains', 'The mountains'],
   [/\b(heart|blood|lungs?|brain|human body|inside the body|cells?|bones?|stomach)/i, 'body', 'Inside the body'],
   [/\b(lab|chemistry|experiment|atoms?|molecules?|reaction)/i, 'lab', 'The lab'],
   [/\b(future|2050|2100|robots? city|flying cars?)/i, 'future', 'The future'],
