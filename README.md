@@ -107,9 +107,13 @@ Checked and left out (Dec 2026):
 
 **Reading reports:**
 1. Add a Secret `ADMIN_TOKEN` (any long random text, 16+ characters), the same way as the AI keys.
-2. Open them with `curl -H "Authorization: Bearer <ADMIN_TOKEN>" https://<your site>/api/admin/reports`.
+2. Open `https://<your site>/admin.html` and paste the token (or use `curl -H "Authorization: Bearer <ADMIN_TOKEN>" https://<your site>/api/admin/reports`).
 
-There is no admin page.
+### Reliability & speed
+- **Installable and offline-ready:** a service worker (`public/sw.js`) keeps the app files and 3D models on the device, so repeat visits open instantly. Without internet the app opens and says it is offline (it retries when the connection is back). Chats and the API are never cached by it.
+- **Caching:** hashed app files are cached for a year; 3D models for a day, then refreshed in the background.
+- **Error reports:** unexpected errors in students' browsers (message and code location only, at most 5 per page load, no chat text) are printed to the Worker log: `npx wrangler tail` or the Cloudflare dashboard → Workers → arcax-chatbot → Logs. Nothing is stored.
+- **Backups:** each account is a Durable Object with SQLite storage, which Cloudflare keeps restorable to any point in the last 30 days (Point-in-Time Recovery).
 
 ## Free-tier limits (checked Dec 2026)
 - **Groq:** the published free limits are per model: `openai/gpt-oss-120b` and `openai/gpt-oss-20b` each allow 10 requests a minute, 100 a day and 200K tokens a day. See your own at console.groq.com/settings/limits.

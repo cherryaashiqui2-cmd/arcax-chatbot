@@ -85,6 +85,15 @@ export default {
       if (!env.ADMIN_TOKEN || !token || rateLimited('admin:' + ip, 10) || !sameText(token, env.ADMIN_TOKEN)) return json(403, 'Forbidden')
       return new Response(await reportsStore(env).reports(), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
     }
+    if (pathname === '/api/log' && method === 'POST') {
+      // app errors from browsers: printed to the Worker log (wrangler tail / dashboard), never stored
+      if (!rateLimited('log:' + ip, 10)) {
+        const e = await request.json().catch(() => null) as Record<string, unknown> | null
+        const s = (v: unknown) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f]/g, ' ').slice(0, 300) : '')
+        if (e) console.error('client error', JSON.stringify({ message: s(e.message), where: s(e.where), page: s(e.page), ua: s(request.headers.get('user-agent')) }))
+      }
+      return ok()
+    }
     const user = await currentUser(request, env)
     // 200 either way: "logged out" is not an error
     if (pathname === '/api/me' && method === 'GET') return ok(user
