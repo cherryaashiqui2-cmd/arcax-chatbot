@@ -100,6 +100,8 @@ export class UserStore extends DurableObject {
       'SELECT subject, topic, correct, total, kind, at FROM results ORDER BY id DESC LIMIT 500').toArray()
   }
   clearResults() { this.sql.exec('DELETE FROM results') }
+  decks() { return this.get('decks') ?? '[]' }
+  setDecks(json: string) { this.set('decks', json) }
 
   /** Topics with under 70% correct (at least 2 questions answered), weakest first. */
   weakTopics(limit = 3): WeakTopic[] {

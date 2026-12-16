@@ -1,4 +1,4 @@
-import { picture } from './picture.ts'
+import { picture, wikiFacts } from './picture.ts'
 import { rateLimited, systemPrompt, sseToText, validateMessages } from '../shared/chat-core'
 import type { UserStore } from './accounts'
 import { cleanConversation, MAX_CONVERSATION_BYTES, sameText, SESSION_DAYS, USERNAME, validPassword } from './auth-core'
@@ -11,6 +11,7 @@ export { ProviderLimits } from './limits'
 import type { ProviderLimits } from './limits'
 import type { ClassRoom } from './classroom'
 import { SERVERS, type Server } from './class-core'
+import { cleanDecks } from '../shared/decks'
 import { blockedUntil, limitGroup, providers, tryOrder } from './providers'
 
 interface Env {
@@ -141,6 +142,17 @@ export default {
       if (method === 'POST') return (await user.store.addResult(await request.json().catch(() => null))) ? ok() : json(400, 'Invalid result')
       if (method === 'DELETE') { await user.store.clearResults(); return ok() }
     }
+    if (pathname === '/api/decks') {
+      if (method === 'GET') return new Response(await user.store.decks(), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
+      if (method === 'PUT') {
+        const text = await request.text()
+        if (text.length > 300_000) return json(413, 'Too many cards saved.')
+        let decks
+        try { decks = cleanDecks(JSON.parse(text)) } catch { decks = null }
+        if (!decks) return json(400, 'Invalid decks')
+        await user.store.setDecks(JSON.stringify(decks)); return ok()
+      }
+    }
     if (pathname === '/api/conversations') {
       if (method === 'GET') return new Response(await user.store.list(), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
       if (method === 'DELETE') { await user.store.clear(); return ok() }
@@ -168,8 +180,11 @@ async function chat(request: Request, env: Env, ip: string, ctx: { profile: Prof
   if ('error' in v) return json(400, v.error)
   // Pictures go as OpenAI-style content parts, only to providers that can read them.
   const hasImages = !!v.messages[v.messages.length - 1].images
+  const last = v.messages[v.messages.length - 1]
+  const facts = !hasImages && last.role === 'user' ? await wikiFacts(last.content) : null
   const messages = [{ role: 'system', content: systemPrompt((body as { language?: unknown }).language, (body as { mode?: unknown }).mode,
     ctx.profile?.category, profileContext(ctx.profile, ctx.weak)) },
+    ...(facts ? [{ role: 'system', content: `Reference, the opening of the Wikipedia article "${facts.title}" (may describe a different meaning; use it only if it fits the question, and never mention this note):\n${facts.extract}` }] : []),
     ...v.messages.map(({ role, content, images }) => images
       ? { role, content: [{ type: 'text', text: content }, ...images.map(url => ({ type: 'image_url', image_url: { url } }))] }
       : { role, content })]

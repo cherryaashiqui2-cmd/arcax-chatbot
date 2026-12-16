@@ -24,3 +24,24 @@ export async function picture(q: string, get: typeof fetch = fetch) {
     title: d.title ?? title, description: (d.description ?? '').slice(0, 120),
     page: d.content_urls?.desktop?.page ?? '', file: 'https://commons.wikimedia.org/wiki/File:' + m[1] }
 }
+
+// Fact check for "what/who is X" questions: the opening of X's Wikipedia article, given to the AI as a reference.
+// Only the topic words are sent to Wikipedia, never the rest of the chat. Gives up after 1.2 s so answers stay fast.
+const ASK = /^(?:what|who|where)\s+(?:is|are|was|were)\s+(?:an?\s+|the\s+)?(.{2,60}?)[\s?.!]*$|^tell me about\s+(?:an?\s+|the\s+)?(.{2,60}?)[\s?.!]*$/i
+export function factTopic(question: string) {
+  const m = ASK.exec(question.trim())
+  const t = (m?.[1] ?? m?.[2] ?? '').trim()
+  return PIC_TITLE.test(t) && !/\b(you|your|my|me|i|this|that|it|xplnr)\b/i.test(t) ? t : null // not about the chat or the user
+}
+export async function wikiFacts(question: string, get: typeof fetch = fetch) {
+  const t = factTopic(question)
+  if (!t) return null
+  const r = await get(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(t.replace(/ /g, '_'))}?redirect=true`, {
+    headers: { 'user-agent': 'XPLNR-AI/1.0 (free educational app)', accept: 'application/json' },
+    signal: AbortSignal.timeout(1200), cf: { cacheTtl: 86400, cacheEverything: true },
+  } as RequestInit).catch(() => null)
+  if (!r?.ok) return null
+  const d = await r.json().catch(() => null) as null | { type?: string; title?: string; extract?: string }
+  if (d?.type !== 'standard' || !d.extract) return null
+  return { title: d.title ?? t, extract: d.extract.slice(0, 1200) }
+}

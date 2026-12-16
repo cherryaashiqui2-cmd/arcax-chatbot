@@ -3,6 +3,7 @@ import { CopyButton, Markdown } from './Markdown'
 import type { Me } from './main'
 import type { Profile } from '../shared/profile'
 import { RecoveryCode } from './Login'
+import { ReviewPage } from './Review'
 import { Home, ProfileCard, ProfileForm, ProgressPage, ToolForm, ToolGrid } from './Pages'
 import Robot, { type RobotState } from './Robot'
 import { guessScene, lastScene, type Scene } from './scene'
@@ -20,7 +21,7 @@ import { liveReader, onSentence, speak, speechSupported, stopSpeaking, voiceGend
 import { api, applyTheme, newId, streamChat, titleFrom, useConversations, usePersisted, type Attachments, type Conversation, type Message, type Mode, type Theme } from './store'
 
 const MAX_INPUT = 8000
-type Page = 'tools' | 'progress' | 'profile' | null
+type Page = 'tools' | 'progress' | 'review' | 'profile' | null
 // Voice typing: Chrome/Edge/Safari (prefixed); Firefox has none, so the mic button is hidden there.
 type Recognition = { lang: string; interimResults: boolean; continuous: boolean; start(): void; stop(): void
   onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null; onend: (() => void) | null; onerror: ((e: { error: string }) => void) | null }
@@ -372,9 +373,10 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
     { id: 'world', icon: '🌍', label: '3D World', on: inWorld, go: () => newChat('world') },
     { id: 'tools', icon: student ? '📚' : '💼', label: student ? 'Learn' : 'Tools', on: page === 'tools', go: () => openPage('tools') },
     { id: 'progress', icon: '📈', label: 'Progress', on: page === 'progress', go: () => openPage('progress') },
+    { id: 'review', icon: '🔁', label: 'Review', on: page === 'review', go: () => openPage('review') },
     { id: 'profile', icon: '👤', label: 'You', on: page === 'profile', go: () => openPage('profile') },
   ]
-  const title = page === 'tools' ? (student ? 'Learning Centre' : 'Work tools') : page === 'progress' ? 'My Progress' : page === 'profile' ? 'My Profile'
+  const title = page === 'tools' ? (student ? 'Learning Centre' : 'Work tools') : page === 'progress' ? 'My Progress' : page === 'review' ? 'Review' : page === 'profile' ? 'My Profile'
     : active?.title ?? (mode === 'tutor' ? '✏️ Live Tutor' : mode === 'world' ? '🌍 3D World' : 'Home')
 
   return (
@@ -460,7 +462,8 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
               <p className="muted">Also available:</p>
               <ToolGrid category={student ? 'employed' : 'student'} onPick={t => setTool({ tool: t })} />
             </div>
-          ) : page === 'progress' ? <ProgressPage onPractice={practice} />
+          ) : page === 'progress' ? <ProgressPage onPractice={practice} onReview={() => openPage('review')} />
+          : page === 'review' ? <ReviewPage />
           : page === 'profile' ? (
             <div className="page">
               {editing || !profile ? <div className="card"><ProfileForm initial={profile} onSaved={saveProfile} onCancel={profile ? () => setEditing(false) : undefined} /></div>
@@ -600,7 +603,7 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
           <p className="hint">Enter to send · Shift+Enter for a new line · AI can make mistakes, so check important information.</p>
         </form>}
         <nav className="tabbar" aria-label="Main">
-          {nav.map(n => <button key={n.id} className={n.on ? 'on' : ''} aria-current={n.on ? 'page' : undefined} onClick={n.go}><span aria-hidden>{n.icon}</span>{n.label}</button>)}
+          {nav.filter(n => n.id !== 'review').map(n => <button key={n.id} className={n.on ? 'on' : ''} aria-current={n.on ? 'page' : undefined} onClick={n.go}><span aria-hidden>{n.icon}</span>{n.label}</button>)}
         </nav>
       </main>
 

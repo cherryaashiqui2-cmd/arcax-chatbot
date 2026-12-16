@@ -284,3 +284,35 @@ test('private messages: normal study chat passes; contact details, links and rud
     'whats app me', 'where do you live?', 'you are stup1d', 'F U C K', 'fuuuuck', 'you chutiya', '', 'x'.repeat(301)])
     assert.notEqual(refuseMessage(bad), null, bad)
 })
+
+import { cleanDecks, review, dueCards, DAYS } from '../shared/decks.ts'
+test('decks: cleaned and limited', () => {
+  assert.equal(cleanDecks({}), null)
+  const d = cleanDecks([{ id: 'a', topic: 'Cells', cards: [{ front: ' Q ', back: 'A', box: 99, due: -5 }, { front: '', back: 'x' }, 'junk'] }, { id: 'a', cards: [{ front: 'dup', back: 'dup' }] }, { id: 'bad id!', cards: [{ front: 'q', back: 'a' }] }])!
+  assert.equal(d.length, 1)
+  assert.deepEqual(d[0].cards, [{ front: 'Q', back: 'A', box: DAYS.length - 1, due: 0 }])
+})
+test('decks: spaced repetition schedule', () => {
+  const now = 1e12, c = { front: 'q', back: 'a', box: 1, due: 0 }
+  assert.deepEqual(review(c, true, now), { ...c, box: 2, due: now + DAYS[2] * 864e5 })
+  assert.deepEqual(review(c, false, now), { ...c, box: 0, due: now })
+  assert.equal(dueCards({ id: 'x', topic: 't', at: 0, cards: [c, { ...c, due: now + 1 }] }, now).length, 1)
+})
+
+import { factTopic, wikiFacts } from '../worker/picture.ts'
+test('facts: only plain "what/who is X" topics go to Wikipedia', async () => {
+  assert.equal(factTopic('What is photosynthesis?'), 'photosynthesis')
+  assert.equal(factTopic('who was the Ashoka'), 'Ashoka')
+  assert.equal(factTopic('Tell me about black holes'), 'black holes')
+  for (const q of ['what is your name', 'who are you?', 'what is my phone number', 'explain this', 'what is 2+2=?']) assert.equal(factTopic(q), null, q)
+  const fake = (async () => new Response(JSON.stringify({ type: 'standard', title: 'Photosynthesis', extract: 'Plants make food.' }))) as unknown as typeof fetch
+  assert.deepEqual(await wikiFacts('What is photosynthesis?', fake), { title: 'Photosynthesis', extract: 'Plants make food.' })
+  const dis = (async () => new Response(JSON.stringify({ type: 'disambiguation', extract: 'x' }))) as unknown as typeof fetch
+  assert.equal(await wikiFacts('what is mercury', dis), null)
+})
+
+import { guessScene, parseScene } from '../src/scene.ts'
+test('scene: new places are guessed and accepted', () => {
+  for (const [q, env] of [['Take me to Rome', 'rome'], ['show me the Taj Mahal', 'tajmahal'], ['how do volcanoes erupt', 'volcano'], ['life on Mars', 'mars'], ['take me inside a cell', 'cell'], ['take me to Egypt', 'ancient'], ['the moon', 'space']]) assert.equal(guessScene(q)?.env, env, q)
+  assert.equal(parseScene('{"env":"tajmahal","travel":"time","to":"1648","label":"1648 · Agra"}')?.env, 'tajmahal')
+})

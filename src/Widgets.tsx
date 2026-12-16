@@ -1,5 +1,6 @@
 import { createContext, useContext, useState } from 'react'
 import { api } from './store'
+import { saveDeck } from './Review'
 
 /** What widgets inside an answer can do: send a follow-up message to the chat. */
 export const ChatActions = createContext<{ send: (text: string) => void; busy: boolean }>({ send: () => {}, busy: false })
@@ -134,6 +135,7 @@ export function Flashcards({ src, live }: { src: string; live: boolean }) {
   const cards = (data?.cards ?? []).filter(c => typeof c?.front === 'string' && typeof c?.back === 'string') as { front: string; back: string }[]
   const [i, setI] = useState(0)
   const [flipped, setFlipped] = useState(false)
+  const [saved, setSaved] = useState<string | null>(null)
   if (!cards.length) return <Pending live={live} what="flashcards" src={src} />
   const n = Math.min(i, cards.length - 1)
   const go = (d: number) => { setFlipped(false); setI((n + d + cards.length) % cards.length) }
@@ -148,7 +150,10 @@ export function Flashcards({ src, live }: { src: string; live: boolean }) {
       <div className="row center">
         <button type="button" className="ghost" onClick={() => go(-1)} aria-label="Previous card">◀ Prev</button>
         <button type="button" className="ghost" onClick={() => go(1)} aria-label="Next card">Next ▶</button>
+        {!live && <button type="button" className="ghost" disabled={saved === '…' || saved === ''} onClick={() => { setSaved('…'); void saveDeck(data?.topic || 'Flashcards', cards).then(e => setSaved(e ?? '')) }}>
+          {saved === '' ? '✓ Saved to Review' : saved === '…' ? 'Saving…' : '💾 Save for review'}</button>}
       </div>
+      {saved && saved !== '…' && <p className="error" role="alert">{saved}</p>}
     </div>
   )
 }

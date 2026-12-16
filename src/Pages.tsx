@@ -182,13 +182,14 @@ function CountUp({ to }: { to: number }) {
   return <>{n}</>
 }
 
-export function ProgressPage({ onPractice }: { onPractice: (subject: string, topic: string) => void }) {
+export function ProgressPage({ onPractice, onReview }: { onPractice: (subject: string, topic: string) => void; onReview: () => void }) {
   const [results, setResults] = useResults(true)
   if (!results) return <div className="page"><p className="muted">Loading your progress…</p></div>
   const s = summarize(results)
   return (
     <div className="page">
       <h2>📈 My Progress</h2>
+      <button className="ghost" onClick={onReview}>🔁 Review saved flashcards & focus timer</button>
       {!results.length ? <div className="card"><p>No quiz results yet. Take an <b>MCQ quiz</b> or <b>Mock exam</b> from the Learning Centre: your scores appear here, and XPLNR uses them to find your weak areas.</p></div> : <>
         <div className="stats">
           <div className="stat"><b><CountUp to={s.quizzes} /></b><span>quizzes</span></div>
