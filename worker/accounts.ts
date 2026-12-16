@@ -148,6 +148,27 @@ export class UserStore extends DurableObject {
   remove(id: string) { this.sql.exec('DELETE FROM convs WHERE id = ?', id) }
   clear() { this.sql.exec('DELETE FROM convs') }
 
+  // ---- Live connection: friend messages, requests, invites, presence and typing arrive instantly ----
+  async fetch(request: Request): Promise<Response> {
+    if (request.headers.get('upgrade') !== 'websocket') return new Response('WebSocket required', { status: 426 })
+    if (this.ctx.getWebSockets().length >= 5) this.ctx.getWebSockets()[0].close(1000, 'Opened elsewhere') // at most 5 tabs/devices
+    const { 0: client, 1: server } = new WebSocketPair()
+    this.ctx.acceptWebSocket(server)
+    if (this.ctx.getWebSockets().length === 1) await this.tellFriends({ t: 'presence' }) // just came online
+    return new Response(null, { status: 101, webSocket: client })
+  }
+  async webSocketMessage() { /* the app only listens */ }
+  async webSocketClose(ws: WebSocket) { ws.close(); if (this.ctx.getWebSockets().length <= 1) await this.tellFriends({ t: 'presence' }) }
+  async webSocketError(ws: WebSocket) { await this.webSocketClose(ws) }
+  /** Pushes an event to this user's open app windows (no-op when offline). */
+  notify(event: { t: string; from?: string }) { for (const ws of this.ctx.getWebSockets()) try { ws.send(JSON.stringify(event)) } catch { /* closing */ } }
+  online() { return this.ctx.getWebSockets().length > 0 }
+  private async tellFriends(event: { t: string }) {
+    const users = (this.env as { USERS: DurableObjectNamespace<UserStore> }).USERS
+    const names = this.sql.exec<{ name: string }>("SELECT name FROM friends WHERE state = 'friend'").toArray().map(r => r.name)
+    await Promise.all(names.map(n => users.get(users.idFromName(n)).notify(event).catch(() => {})))
+  }
+
   // ---- Friends (the Worker keeps both sides in step; see friends-core.ts) ----
   exists() { return !!this.account() }
   friendState(name: string): FriendState | null { return this.sql.exec<{ state: FriendState }>('SELECT state FROM friends WHERE name = ?', name).toArray()[0]?.state ?? null }

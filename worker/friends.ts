@@ -12,7 +12,11 @@ const storeOf = (env: Env, name: string) => env.USERS.get(env.USERS.idFromName(n
 export const reportsStore = (env: Env) => storeOf(env, '#reports') // not a valid username, so no account can own it
 
 export async function friends(request: Request, env: Env, me: Me, url: URL): Promise<Response> {
-  if (request.method === 'GET' && url.pathname === '/api/friends') return json(200, await me.store.friendsInfo())
+  if (request.method === 'GET' && url.pathname === '/api/friends') {
+    const info = await me.store.friendsInfo()
+    const online = await Promise.all(info.people.map(p => p.state === 'friend' ? storeOf(env, p.name).online().catch(() => false) : false))
+    return json(200, { ...info, people: info.people.map((p, i) => ({ ...p, online: online[i] })) })
+  }
   if (request.method === 'GET' && url.pathname === '/api/friends/messages') {
     const peer = url.searchParams.get('with') ?? ''
     if (!USERNAME.test(peer)) return json(400, 'Unknown user.')
@@ -24,11 +28,20 @@ export async function friends(request: Request, env: Env, me: Me, url: URL): Pro
   const action = body?.action as FriendAction, name = typeof body?.name === 'string' ? body.name.trim().toLowerCase() : ''
   if (!ACTIONS.includes(action) || !USERNAME.test(name)) return json(400, 'Unknown user.')
   if (name === me.username) return json(400, 'That’s you!')
-  if (rateLimited(`friend:${me.username}`, action === 'message' ? 20 : 30)) return json(429, 'Slow down a little, then try again.')
+  if (rateLimited(`${action === 'typing' ? 'typing' : 'friend'}:${me.username}`, action === 'message' ? 20 : 30)) return json(429, 'Slow down a little, then try again.')
   const them = storeOf(env, name)
   const [mine, theirs] = await Promise.all([me.store.friendState(name), them.friendState(me.username)])
   const friends = mine === 'friend' && theirs === 'friend'
 
+  const res = await act()
+  // tell the other person's open app straight away; after a block only a silent list refresh (the next poll would show the same)
+  const quiet = ['block', 'report', 'unblock'].includes(action)
+  if (res.ok) await them.notify(quiet ? { t: 'friends' } : { t: action === 'message' ? 'dm' : action === 'typing' ? 'typing' : 'friends', from: me.username }).catch(() => {})
+  // and my own other tabs/devices, so their lists stay in step
+  if (res.ok && action !== 'typing') await me.store.notify({ t: action === 'message' ? 'dm' : 'friends', from: name }).catch(() => {})
+  return res
+
+  async function act(): Promise<Response> {
   switch (action) {
     case 'request': {
       if (mine === 'friend') return json(200, { state: 'friend' })
@@ -72,6 +85,8 @@ export async function friends(request: Request, env: Env, me: Me, url: URL): Pro
       await Promise.all([me.store.addDm(name, true, text), them.addDm(me.username, false, text)])
       return json(200, { ok: true })
     }
+    case 'typing':
+      return friends ? json(200, { ok: true }) : json(403, 'You can only message friends.')
     case 'invite': {
       if (!friends) return json(403, 'You can only invite friends.')
       const server = body?.server === 'india' || body?.server === 'west' ? body.server : null
@@ -80,4 +95,5 @@ export async function friends(request: Request, env: Env, me: Me, url: URL): Pro
       return json(200, { ok: true })
     }
   }
+}
 }

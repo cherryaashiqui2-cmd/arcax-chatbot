@@ -448,3 +448,7 @@ select { background: var(--panel2); border: 1px solid var(--line); border-radius
 .dm { margin: 0; max-width: 80%; padding: 8px 12px; border-radius: 14px 14px 14px 4px; background: color-mix(in srgb, var(--text) 8%, transparent); align-self: flex-start; overflow-wrap: anywhere; }
 .dm.mine { align-self: flex-end; border-radius: 14px 14px 4px 14px; background: var(--accent); color: #fff; }
 .modal.friends p { margin: 0; }
+.dot { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--muted); vertical-align: middle; }
+.dot.on { background: var(--ok); }
+.dm.typing { animation: pulse 1s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .4; } }

@@ -4,10 +4,13 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from './store'
 
 type State = 'friend' | 'incoming' | 'outgoing' | 'blocked'
-export type FriendsInfo = { people: { name: string; state: State }[]; invites: { name: string; server: 'india' | 'west'; at: number }[]; unread: Record<string, number> }
+export type FriendsInfo = { people: { name: string; state: State; online?: boolean }[]; invites: { name: string; server: 'india' | 'west'; at: number }[]; unread: Record<string, number> }
 type Dm = { id: number; mine: number; text: string; at: number }
 
-/** Polls the friends list while `on` (every 10 s; shortcut: polling, move to the class WebSocket if request counts grow). */
+type LiveEvent = { t: 'friends' | 'dm' | 'typing' | 'presence'; from?: string }
+const LIVE = 'xplnr-live' // window event the chat view listens to
+
+/** While `on`: a live connection pushes friend events instantly; a slow poll (60 s) covers a dropped connection. */
 export function useFriends(on: boolean) {
   const [info, setInfo] = useState<FriendsInfo>({ people: [], invites: [], unread: {} })
   const load = useCallback(async () => {
@@ -17,8 +20,20 @@ export function useFriends(on: boolean) {
   useEffect(() => {
     if (!on) return
     void load()
-    const t = setInterval(load, 10_000)
-    return () => clearInterval(t)
+    const t = setInterval(load, 60_000)
+    let ws: WebSocket | null = null, retry: ReturnType<typeof setTimeout> | undefined, tries = 0, stop = false
+    const connect = () => {
+      ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/api/live')
+      ws.onopen = () => { tries = 0; void load() }
+      ws.onmessage = e => {
+        const ev = JSON.parse(e.data) as LiveEvent
+        if (ev.t !== 'typing') void load()
+        dispatchEvent(new CustomEvent(LIVE, { detail: ev }))
+      }
+      ws.onclose = () => { if (!stop) retry = setTimeout(connect, Math.min(30_000, 1000 * 2 ** tries++)) }
+    }
+    connect()
+    return () => { stop = true; clearInterval(t); clearTimeout(retry); ws?.close() }
   }, [on, load])
   /** Runs one action; returns an error message, or null when it worked. */
   const act = useCallback(async (action: string, name: string, extra: Record<string, string> = {}) => {
@@ -72,7 +87,7 @@ export function FriendsPanel({ me, classmates, server, friends: { info, act, loa
           <h3>My friends</h3>
           {byState('friend').length === 0 && <p className="muted small">No friends yet. Add a classmate below!</p>}
           {byState('friend').map(p => <div key={p.name} className="friend-row">
-            <span>{p.name}{info.unread[p.name] ? <span className="badge" aria-label={`${info.unread[p.name]} unread`}>{info.unread[p.name]}</span> : null}</span>
+            <span><span className={`dot ${p.online ? 'on' : ''}`} aria-label={p.online ? 'online' : 'offline'} />{p.name}{info.unread[p.name] ? <span className="badge" aria-label={`${info.unread[p.name]} unread`}>{info.unread[p.name]}</span> : null}</span>
             <button className="small" onClick={() => setChat(p.name)}>💬 Chat</button>
             <button className="ghost small" disabled={!server} title={server ? '' : 'Join a class first'} onClick={() => run('invite', p.name, { server: server! }, `Invite sent to ${p.name}.`)}>📨 Invite</button>
             <button className="ghost small" onClick={() => run('remove', p.name, undefined, `Removed ${p.name}.`)}>Remove</button>
@@ -107,7 +122,25 @@ function Chat({ me, name, act, onBack }: { me: string; name: string; act: Return
     const r = await api('/api/friends/messages?with=' + encodeURIComponent(name)).catch(() => null)
     if (r?.ok) setMsgs(await r.json())
   }, [name])
-  useEffect(() => { void load(); const t = setInterval(load, 4000); return () => clearInterval(t) }, [load])
+  const [typing, setTyping] = useState(false)
+  useEffect(() => {
+    void load()
+    const t = setInterval(load, 30_000) // backup for a dropped live connection
+    let hide: ReturnType<typeof setTimeout> | undefined
+    const on = (e: Event) => {
+      const ev = (e as CustomEvent<LiveEvent>).detail
+      if (ev.from !== name) return
+      if (ev.t === 'dm') { setTyping(false); void load() }
+      if (ev.t === 'typing') { setTyping(true); clearTimeout(hide); hide = setTimeout(() => setTyping(false), 4000) }
+    }
+    addEventListener(LIVE, on)
+    return () => { clearInterval(t); clearTimeout(hide); removeEventListener(LIVE, on) }
+  }, [load, name])
+  const lastTyping = useRef(0)
+  const typed = (v: string) => { // let the friend see "typing…", at most every 3 s
+    setText(v)
+    if (v.trim() && Date.now() - lastTyping.current > 3000) { lastTyping.current = Date.now(); void act('typing', name) }
+  }
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }) }, [msgs.length])
 
   async function send(e: React.FormEvent) {
@@ -137,11 +170,12 @@ function Chat({ me, name, act, onBack }: { me: string; name: string; act: Return
     <div className="dm-list" aria-live="polite">
       {msgs.length === 0 && <p className="muted small">Say hi to {name}! Be kind, and keep personal details private.</p>}
       {msgs.map(m => <p key={m.id} className={`dm ${m.mine ? 'mine' : ''}`}><span className="sr-only">{m.mine ? me : name}: </span>{m.text}</p>)}
+      {typing && <p className="dm typing" aria-label={`${name} is typing`}>…</p>}
       <div ref={end} />
     </div>
     {error && <p className="small danger-text" role="alert">{error}</p>}
     <form className="friend-row" onSubmit={send}>
-      <input value={text} onChange={e => setText(e.target.value)} placeholder={`Message ${name}`} aria-label={`Message ${name}`} maxLength={300} autoFocus />
+      <input value={text} onChange={e => typed(e.target.value)} placeholder={`Message ${name}`} aria-label={`Message ${name}`} maxLength={300} autoFocus />
       <button className="small" disabled={!text.trim() || sending}>Send</button>
     </form>
   </>

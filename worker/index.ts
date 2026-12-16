@@ -125,6 +125,12 @@ export default {
       return room.fetch(new Request(request.url, { headers }))
     }
     if (pathname === '/api/friends' || pathname === '/api/friends/messages') return friends(request, env, user, url)
+    if (pathname === '/api/live' && method === 'GET') { // instant friend events (WebSocket to the user's own store)
+      if (request.headers.get('upgrade') !== 'websocket') return json(426, 'WebSocket required.')
+      if (!origin || new URL(origin).host !== url.host) return json(403, 'Forbidden origin')
+      if (rateLimited('live:' + ip, 30)) return json(429, 'Too many connections. Please wait a minute.')
+      return user.store.fetch(request)
+    }
     if (pathname === '/api/image' && method === 'GET') {
       if (rateLimited('img:' + ip, 30)) return json(429, 'Too many pictures. Please wait a minute.')
       const pic = await picture(url.searchParams.get('q') ?? '')

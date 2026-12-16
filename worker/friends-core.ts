@@ -5,8 +5,8 @@ export const MAX_FRIENDS = 100 // friends + pending requests
 export const MAX_DM_CHARS = 300
 export const INVITE_MS = 15 * 60_000 // a class invite stays open this long
 export type FriendState = 'friend' | 'incoming' | 'outgoing' | 'blocked'
-export type FriendAction = 'request' | 'accept' | 'decline' | 'remove' | 'block' | 'unblock' | 'report' | 'message' | 'invite'
-export const ACTIONS: FriendAction[] = ['request', 'accept', 'decline', 'remove', 'block', 'unblock', 'report', 'message', 'invite']
+export type FriendAction = 'request' | 'accept' | 'decline' | 'remove' | 'block' | 'unblock' | 'report' | 'message' | 'invite' | 'typing'
+export const ACTIONS: FriendAction[] = ['request', 'accept', 'decline', 'remove', 'block', 'unblock', 'report', 'message', 'invite', 'typing']
 
 // shortcut: a small word list, not a full moderation service; add words or a moderation API if reports show misses
 const RUDE = ['fuck', 'fuk', 'fck', 'shit', 'bitch', 'bastard', 'asshole', 'dick', 'cunt', 'slut', 'whore', 'pussy', 'porn', 'sex', 'sexy', 'nude', 'nudes', 'boobs',
