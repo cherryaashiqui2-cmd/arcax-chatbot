@@ -74,7 +74,7 @@ test('validateMessages accepts up to 3 safe pictures on the newest message only'
 import { TUTOR_PROMPT } from '../shared/chat-core.ts'
 
 test('every mode knows the founder and answers questions in pictures', () => {
-  for (const m of ['chat', 'work', 'tutor']) assert.ok(/founder of ARCAX TECHNOLOGIES is P\. Uday Charan/.test(systemPrompt(undefined, m)) && /QUESTIONS IN A PICTURE/.test(systemPrompt(undefined, m)))
+  for (const m of ['chat', 'work', 'tutor']) assert.ok(/founder of Cognitive Tools is P\. Uday Charan/.test(systemPrompt(undefined, m)) && /QUESTIONS IN A PICTURE/.test(systemPrompt(undefined, m)))
 })
 
 test('systemPrompt picks the Live Tutor prompt only for mode "tutor"', () => {
