@@ -455,3 +455,8 @@ select { background: var(--panel2); border: 1px solid var(--line); border-radius
 .focus-timer { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .focus-timer .time { font-variant-numeric: tabular-nums; font-size: 1.3em; font-weight: 800; margin-left: 6px; }
 .deck-row { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.company { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 6px; padding-top: 12px; border-top: 1px solid var(--line); }
+.company span { display: flex; align-items: baseline; gap: 5px; letter-spacing: .06em; }
+.company small { color: var(--muted); letter-spacing: 0; }
+.company b { font-weight: 800; color: var(--text); }
+.company i { font-style: normal; font-weight: 700; font-size: .8em; color: #3fa535; }

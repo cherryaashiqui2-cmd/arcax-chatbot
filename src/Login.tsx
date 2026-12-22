@@ -79,6 +79,10 @@ export default function Login({ onDone }: { onDone: (username: string, recovery?
             : mode === 'reset' ? 'Enter the recovery code you saved when you signed up. Logged-in devices are logged out, and you get a new code.'
             : 'Your chats are private to your account. Nobody sees them unless they log in with your username and password.'}
         </p>
+        <div className="company" aria-label="By Cognitiv Tools">
+          <img src="/cognitiv-gears.png" alt="" width="34" height="38" />
+          <span><small>by</small> <b>COGNITIV</b> <i>TOOLS</i></span>
+        </div>
       </form>
     </div>
   )
