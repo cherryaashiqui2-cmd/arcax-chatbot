@@ -460,3 +460,4 @@ select { background: var(--panel2); border: 1px solid var(--line); border-radius
 .company small { color: var(--muted); letter-spacing: 0; }
 .company b { font-weight: 800; color: var(--text); }
 .company i { font-style: normal; font-weight: 700; font-size: .8em; color: #3fa535; }
+.sidebar .company { margin-top: 0; padding-top: 10px; font-size: .85rem; } .sidebar .company img { width: 26px; height: auto; }

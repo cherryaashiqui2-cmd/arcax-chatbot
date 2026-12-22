@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type Keybo
 import { CopyButton, Markdown } from './Markdown'
 import type { Me } from './main'
 import type { Profile } from '../shared/profile'
-import { RecoveryCode } from './Login'
+import { Company, RecoveryCode } from './Login'
 import { ReviewPage } from './Review'
 import { Home, ProfileCard, ProfileForm, ProgressPage, ToolForm, ToolGrid } from './Pages'
 import Robot, { type RobotState } from './Robot'
@@ -417,6 +417,7 @@ export default function App({ me, onLogout }: { me: Me; onLogout: () => void }) 
         </nav>
         {user && <div className="me">👤 <b>{profile?.name ?? user}</b> <button className="ghost small" onClick={logout}>Log out</button></div>}
         <button className="ghost wide" onClick={() => setSettingsOpen(true)}>⚙ Settings</button>
+        <Company />
       </aside>
       {sidebarOpen && <div className="scrim" onClick={() => setSidebarOpen(false)} />}
 
