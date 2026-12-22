@@ -1,6 +1,6 @@
-# XPLNR AI by Cognitive Tools: personalised AI teacher & work assistant
+# XPLNR AI by Cognitiv Tools: personalised AI teacher & work assistant
 
-A free AI chatbot by **Cognitive Tools** (formerly ARCAX TECHNOLOGIES), founded by P. Uday Charan. It runs entirely on Cloudflare's free tier, as one Cloudflare Worker.
+A free AI chatbot by **Cognitiv Tools** (formerly ARCAX TECHNOLOGIES), founded by P. Uday Charan. It runs entirely on Cloudflare's free tier, as one Cloudflare Worker.
 
 - **Frontend:** React 19, Vite and TypeScript. Markdown rendering via `react-markdown` + `remark-gfm`.
 - **Backend:** one Cloudflare Worker endpoint (`worker/index.ts`). It validates input, rate-limits, adds the system prompt and streams the reply.
